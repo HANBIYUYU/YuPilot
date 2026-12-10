@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "notes": "expected lists the document ids (file names without suffix) that legitimately answer the question. An empty list marks an abstain case: no document supports an answer, so a correct system must refuse.",
+  "questions": [
+    {
+      "id": "q01",
+      "category": "direct",
+      "question": "Why does the docker container exit with MODEL_API_KEY missing?",
+      "expected": ["deploy-docker"]
+    },
+    {
+      "id": "q02",
+      "category": "cross-document",
+      "question": "Why does a request still fail with token_expired right after running auth refresh?",
+      "expected": ["auth", "troubleshooting"]
+    },
+    {
+      "id": "q03",
+      "category": "direct",
+      "question": "How many times will a failed webhook delivery be retried and how long is the delay between attempts?",
+      "expected": ["webhooks"]
+    },
+    {
+      "id": "q04",
+      "category": "direct",
+      "question": "What is the webhook handler timeout and what happens if a handler is slower than that?",
+      "expected": ["webhooks"]
+    },
+    {
+      "id": "q05",
+      "category": "direct",
+      "question": "How should a webhook receiver verify that a request really came from YuPilot?",
+      "expected": ["webhooks"]
+    },
+    {
+      "id": "q06",
+      "category": "direct",
+      "question": "Do I need to rebuild the index after changing the embedding model?",
+      "expected": ["getting-started"]
+    },
+    {
+      "id": "q07",
+      "category": "cross-document",
+      "question": "The dev server will not start because port 8000 is in use, what are my options?",
+      "expected": ["cli-reference", "troubleshooting"]
+    },
+    {
+      "id": "q08",
+      "category": "direct",
+      "question": "What does exit code 2 from yupilot ask mean?",
+      "expected": ["cli-reference"]
+    },
+    {
+      "id": "q09",
+      "category": "direct",
+      "question": "What does yupilot doctor check?",
+      "expected": ["cli-reference"]
+    },
+    {
+      "id": "q10",
+      "category": "direct",
+      "question": "How do I avoid refreshing tokens when running in CI?",
+      "expected": ["auth"]
+    },
+    {
+      "id": "q11",
+      "category": "direct",
+      "question": "Which token scope is required to ingest documents, and what happens without it?",
+      "expected": ["auth"]
+    },
+    {
+      "id": "q12",
+      "category": "direct",
+      "question": "Show me a docker compose service definition for yupilot.",
+      "expected": ["deploy-docker"]
+    },
+    {
+      "id": "q13",
+      "category": "direct",
+      "question": "What path does the container expose for health checks and how long should readiness wait?",
+      "expected": ["deploy-docker"]
+    },
+    {
+      "id": "q14",
+      "category": "direct",
+      "question": "Why is the first query after a cold start slow?",
+      "expected": ["troubleshooting"]
+    },
+    {
+      "id": "q15",
+      "category": "multi-cause",
+      "question": "Retrieval returns no results at all, what should I check first?",
+      "expected": ["troubleshooting"]
+    },
+    {
+      "id": "q16",
+      "category": "direct",
+      "question": "Which port does yupilot dev listen on by default?",
+      "expected": ["getting-started", "cli-reference"]
+    },
+    {
+      "id": "q17",
+      "category": "abstain",
+      "question": "How do I tune the Postgres connection pool size for high concurrency?",
+      "expected": []
+    },
+    {
+      "id": "q18",
+      "category": "abstain",
+      "question": "What is the price per seat for the enterprise plan?",
+      "expected": []
+    }
+  ]
+}

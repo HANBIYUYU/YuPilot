@@ -4,9 +4,14 @@ __pycache__/
 venv/
 
 .env
+.index/
+*.db
 
 
 .vscode/
 
 .pytest_cache/
 .coverage
+
+
+docs/
