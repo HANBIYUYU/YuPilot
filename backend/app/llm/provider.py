@@ -16,17 +16,21 @@ def build_chat(config: Settings | None = None) -> ChatModel:
 
 
 def build_embeddings(config: Settings | None = None, *, offline: bool = False) -> EmbeddingModel:
-    if offline:
-        return HashingEmbeddings()
+    """A configured embedding endpoint wins; otherwise fall back to local hashing.
+
+    Chat and embeddings are separate decisions: a provider like DeepSeek offers
+    chat only, so the index stays lexical while answers come from a real model.
+    """
     cfg = config or settings
-    if not cfg.embedding_configured():
-        raise LLMError(
-            "embedding model is not configured: set EMBEDDING_BASE_URL, "
-            "EMBEDDING_API_KEY and EMBEDDING_MODEL_NAME, or use --offline"
-        )
+    if offline or not cfg.embedding_configured():
+        return HashingEmbeddings()
     return EmbeddingClient(
         cfg.embedding_base_url,
         cfg.embedding_api_key,
         cfg.embedding_model_name,
         cfg.embedding_dimension,
     )
+
+
+def is_lexical(model: EmbeddingModel) -> bool:
+    return isinstance(model, HashingEmbeddings)

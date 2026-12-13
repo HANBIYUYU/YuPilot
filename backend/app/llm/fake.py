@@ -5,7 +5,7 @@ import zlib
 from dataclasses import dataclass
 from typing import Sequence
 
-from app.rag.evidence import tokenize
+from app.core.text import tokenize
 
 
 def _bucket(token: str, dimension: int) -> int:

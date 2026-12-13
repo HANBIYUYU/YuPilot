@@ -6,6 +6,12 @@ from dataclasses import dataclass
 from app.rag.loader import Document
 
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+_WIKILINK = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
+
+
+
+def _plain(text: str) -> str:
+    return _WIKILINK.sub(lambda match: (match.group(2) or match.group(1)).strip(), text)
 
 
 @dataclass(frozen=True)
@@ -99,12 +105,20 @@ def _pack(
     return windows
 
 
-def chunk_document(document: Document, *, max_chars: int = 700) -> list[Chunk]:
+def chunk_document(
+    document: Document,
+    *,
+    max_chars: int = 700,
+    min_chars: int | None = None,
+) -> list[Chunk]:
+    floor = 0 if min_chars is None else min_chars
     chunks: list[Chunk] = []
     for heading, paragraphs in _sections(document):
         for start_line, window in _pack(paragraphs, max_chars):
-            body = "\n\n".join(window)
+            body = _plain("\n\n".join(window))
             if body.strip() == f"# {document.title}":
+                continue
+            if len(body.strip()) < floor:
                 continue
             text = f"{heading}\n\n{body}" if heading else body
             chunks.append(
@@ -121,8 +135,14 @@ def chunk_document(document: Document, *, max_chars: int = 700) -> list[Chunk]:
     return chunks
 
 
-def chunk_documents(documents: list[Document], *, max_chars: int = 700) -> list[Chunk]:
+def chunk_documents(
+    documents: list[Document],
+    *,
+    max_chars: int = 700,
+    min_chars: int | None = None,
+) -> list[Chunk]:
+    floor = 0 if min_chars is None else min_chars
     chunks: list[Chunk] = []
     for document in documents:
-        chunks.extend(chunk_document(document, max_chars=max_chars))
+        chunks.extend(chunk_document(document, max_chars=max_chars, min_chars=floor))
     return chunks

@@ -86,6 +86,23 @@ class VectorStore:
     def count(self) -> int:
         return int(self._connection.execute("SELECT COUNT(*) FROM chunks").fetchone()[0])
 
+    def all_chunks(self) -> list[Chunk]:
+        rows = self._connection.execute(
+            "SELECT chunk_id, doc_id, source, title, heading, text, start_line FROM chunks"
+        ).fetchall()
+        return [
+            Chunk(
+                chunk_id=row[0],
+                doc_id=row[1],
+                source=row[2],
+                title=row[3],
+                heading=row[4],
+                text=row[5],
+                start_line=row[6],
+            )
+            for row in rows
+        ]
+
     def vector_width(self) -> int:
         row = self._connection.execute("SELECT vector FROM chunks LIMIT 1").fetchone()
         if row is None:

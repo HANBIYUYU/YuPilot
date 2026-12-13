@@ -14,6 +14,44 @@ class OpenAICompatible:
         self.api_key = api_key
         self.timeout = timeout
 
+    def stream(self, path: str, payload: dict[str, Any]):
+        url = f"{self.base_url}{path}"
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        request = urllib.request.Request(
+            url,
+            data=body,
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "text/event-stream",
+                "Authorization": f"Bearer {self.api_key}",
+            },
+        )
+        try:
+            response = urllib.request.urlopen(request, timeout=self.timeout)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:500]
+            raise LLMError(f"{path} returned HTTP {exc.code}", status=exc.code, body=detail) from None
+        except urllib.error.URLError as exc:
+            raise LLMError(f"cannot reach {url}: {exc.reason}") from None
+
+        try:
+            for raw in response:
+                line = raw.decode("utf-8", errors="replace").strip()
+                if not line or line.startswith(":"):
+                    continue
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    yield json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+        finally:
+            response.close()
+
     def post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
         url = f"{self.base_url}{path}"
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -48,6 +86,28 @@ class ChatClient:
         self._http = OpenAICompatible(base_url, api_key, timeout)
         self.model = model
         self.temperature = temperature
+
+    def stream(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+    ):
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": self.temperature,
+            "stream": True,
+        }
+        if tools:
+            payload["tools"] = tools
+        for chunk in self._http.stream("/chat/completions", payload):
+            choices = chunk.get("choices") or []
+            if not choices:
+                continue
+            delta = choices[0].get("delta") or {}
+            content = delta.get("content")
+            if content:
+                yield content
 
     def complete(
         self,

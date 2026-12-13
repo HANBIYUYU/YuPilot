@@ -7,7 +7,7 @@ venv/
 .index/
 *.db
 node_modules/
-desktop/electron-startup.log
+*.log
 desktop/.userdata/
 
 

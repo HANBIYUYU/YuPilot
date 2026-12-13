@@ -53,13 +53,7 @@ let handle = null;
 let mainWindow = null;
 
 function shouldRunOffline() {
-  if (process.env.YUPILOT_OFFLINE === "1") {
-    return true;
-  }
-  if (process.env.YUPILOT_OFFLINE === "0") {
-    return false;
-  }
-  return !process.env.EMBEDDING_API_KEY;
+  return process.env.YUPILOT_OFFLINE === "1";
 }
 
 async function createWindow() {
@@ -68,11 +62,11 @@ async function createWindow() {
   log(`step 8: backend at ${handle.url} (${JSON.stringify(handle.health)})`);
 
   mainWindow = new BrowserWindow({
-    width: 430,
-    height: 840,
-    minWidth: 360,
+    width: 1180,
+    height: 820,
+    minWidth: 720,
     minHeight: 560,
-    backgroundColor: "#0b0d12",
+    backgroundColor: "#06202b",
     title: "YuPilot",
     show: false,
     autoHideMenuBar: true,

@@ -2,12 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-SYSTEM_PROMPT = (
-    "You answer technical support questions using only the numbered passages given to "
-    "you. Cite the passage numbers you used, like [1]. If the passages do not contain "
-    "the answer, say that the evidence is insufficient and ask for the missing detail. "
-    "Never use knowledge from outside the passages."
-)
+from app.core.copy import t
 
 
 class Passage(Protocol):
@@ -17,9 +12,14 @@ class Passage(Protocol):
     text: str
 
 
+def system_prompt(*, allow_inference: bool = False) -> str:
+    return t("prompts.systemInfer" if allow_inference else "prompts.system")
+
+
 def user_prompt(question: str, passages: list[Passage]) -> str:
     blocks = [
-        f"[{number}] {passage.title} / {passage.heading or 'body'} ({passage.source})\n{passage.text}"
+        f"[{number}] {passage.title} / {passage.heading or '正文'}（{passage.source}）\n{passage.text}"
         for number, passage in enumerate(passages, start=1)
     ]
-    return "Passages:\n\n" + "\n\n".join(blocks) + f"\n\nQuestion: {question}"
+    body = "\n\n".join(blocks)
+    return f"{t('prompts.userPrefix')}\n\n{body}\n\n{t('prompts.userQuestion')}：{question}"

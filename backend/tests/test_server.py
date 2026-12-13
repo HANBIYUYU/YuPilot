@@ -6,6 +6,7 @@ import unittest
 import uuid
 from pathlib import Path
 
+from app.core.config import Settings
 from app.llm.fake import HashingEmbeddings
 from app.rag.loader import load_documents
 from app.rag.retriever import Retriever
@@ -38,7 +39,7 @@ class AnswererTest(unittest.TestCase):
         shutil.rmtree(self.root, ignore_errors=True)
 
     def test_offline_mode_returns_passages_without_a_model(self) -> None:
-        result = Answerer(self.db, offline=True).answer("MODEL_API_KEY missing")
+        result = Answerer(self.db, offline=True, config=Settings()).answer("MODEL_API_KEY missing")
         self.assertEqual(result["mode"], "retrieval")
         self.assertFalse(result["refused"])
         self.assertTrue(result["sources"])
@@ -46,12 +47,12 @@ class AnswererTest(unittest.TestCase):
         self.assertIn("docker", result["answer"].lower())
 
     def test_unrelated_question_is_refused(self) -> None:
-        result = Answerer(self.db, offline=True).answer("what is the weather tomorrow")
+        result = Answerer(self.db, offline=True, config=Settings()).answer("what is the weather tomorrow")
         self.assertEqual(result["mode"], "refused")
         self.assertTrue(result["refused"])
 
     def test_sources_carry_rank_and_score(self) -> None:
-        result = Answerer(self.db, offline=True).answer("MODEL_API_KEY missing")
+        result = Answerer(self.db, offline=True, config=Settings()).answer("MODEL_API_KEY missing")
         source = result["sources"][0]
         self.assertEqual(source["n"], 1)
         self.assertGreater(source["score"], 0.0)

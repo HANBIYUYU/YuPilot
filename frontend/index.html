@@ -3,12 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0b0d12" />
+    <meta name="theme-color" content="#06202b" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>YuPilot · 技术支持助手</title>
+    <title>YuPilot</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter/index.css"
+    />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -17,46 +21,140 @@
         <div class="brand">
           <div class="brand-mark">Y</div>
           <div class="brand-text">
-            <strong>YuPilot</strong>
-            <span>技术支持助手</span>
+            <strong data-copy="app.name"></strong>
+            <span data-copy="app.tagline"></span>
           </div>
         </div>
-        <div class="status" id="status" data-state="unknown">
-          <i class="dot"></i><span id="status-text">连接中</span>
+        <div class="topbar-actions">
+          <div class="status" id="status" data-state="unknown">
+            <i class="dot"></i><span id="status-text" data-copy="status.connecting"></span>
+          </div>
+          <button
+            id="clear"
+            class="icon-button"
+            data-copy-title="header.clearTitle"
+            data-copy-aria="header.clearTitle"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13" />
+            </svg>
+          </button>
+          <button
+            id="settings"
+            class="icon-button"
+            data-copy-title="header.settingsTitle"
+            data-copy-aria="header.settingsTitle"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" />
+              <path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.3 1a7 7 0 0 0-1.7-1L14.5 3h-4l-.4 2.6a7 7 0 0 0-1.7 1l-2.3-1-2 3.4L6 11a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7 7 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5c.1-.3.1-.7.1-1Z" />
+            </svg>
+          </button>
         </div>
       </header>
 
-      <main class="thread" id="thread">
-        <section class="empty" id="empty">
-          <div class="empty-glyph">Y</div>
-          <h1>问点什么</h1>
-          <p>我会先翻文档和已知问题，找到证据再回答；找不到就说找不到。</p>
-          <div class="examples" id="examples">
-            <button type="button">docker 起不来，说 MODEL_API_KEY missing</button>
-            <button type="button">refresh 之后还是 token_expired 是为什么</button>
-            <button type="button">webhook 失败会重试几次</button>
-          </div>
-        </section>
-      </main>
+      <main class="thread" id="thread"></main>
 
       <footer class="composer">
         <div class="composer-box">
           <textarea
             id="input"
             rows="1"
-            placeholder="描述你遇到的问题…"
+            data-copy-placeholder="composer.placeholder"
             autocomplete="off"
           ></textarea>
-          <button id="send" type="button" aria-label="发送">
+          <button id="send" type="button" data-copy-aria="composer.send">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 12 20 4l-6 16-3.2-6.2L4 12Z" />
             </svg>
           </button>
         </div>
-        <p class="hint">Enter 发送，Shift + Enter 换行</p>
       </footer>
     </div>
 
+    <div class="sheet" id="sheet" hidden>
+      <div class="sheet-panel">
+        <header class="sheet-head">
+          <strong data-copy="settings.title"></strong>
+          <button
+            id="sheet-close"
+            class="icon-button"
+            data-copy-aria="settings.close"
+          >×</button>
+        </header>
+
+        <section class="sheet-section">
+          <h3 data-copy="settings.corpusSection"></h3>
+          <label
+            ><span data-copy="settings.corpusDir"></span
+            ><input id="corpus-dir" data-copy-placeholder="settings.corpusDirPlaceholder"
+          /></label>
+          <label
+            ><span data-copy="settings.corpusExclude"></span
+            ><input
+              id="corpus-exclude"
+              data-copy-placeholder="settings.corpusExcludePlaceholder"
+          /></label>
+        </section>
+
+        <section class="sheet-section">
+          <h3 data-copy="settings.modelSection"></h3>
+          <label
+            ><span data-copy="settings.baseUrl"></span
+            ><input id="chat-base" data-copy-placeholder="settings.baseUrlPlaceholder"
+          /></label>
+          <label
+            ><span data-copy="settings.modelName"></span
+            ><input id="chat-model" data-copy-placeholder="settings.modelPlaceholder"
+          /></label>
+          <label
+            ><span data-copy="settings.apiKey"></span
+            ><input id="chat-key" type="password" data-copy-placeholder="settings.keyPlaceholder"
+          /></label>
+          <label class="switch-row">
+            <input id="allow-inference" type="checkbox" />
+            <span data-copy="settings.inferenceLabel"></span>
+          </label>
+          <p class="sheet-hint" data-copy="settings.inferenceHint"></p>
+        </section>
+
+        <section class="sheet-section">
+          <h3>
+            <span data-copy="settings.embeddingSection"></span>
+            <span class="tag" data-copy="settings.optional"></span>
+          </h3>
+          <p class="sheet-hint" data-copy="settings.embeddingHint"></p>
+          <label
+            ><span data-copy="settings.baseUrl"></span
+            ><input id="embed-base" data-copy-placeholder="settings.embedBasePlaceholder"
+          /></label>
+          <label
+            ><span data-copy="settings.modelName"></span
+            ><input id="embed-model" data-copy-placeholder="settings.embedModelPlaceholder"
+          /></label>
+          <label
+            ><span data-copy="settings.apiKey"></span
+            ><input
+              id="embed-key"
+              type="password"
+              data-copy-placeholder="settings.embeddingKeyPlaceholder"
+          /></label>
+          <label
+            ><span data-copy="settings.dimension"></span
+            ><input id="embed-dim" type="number" data-copy-placeholder="settings.dimensionPlaceholder"
+          /></label>
+        </section>
+
+        <div class="sheet-actions">
+          <button id="save" class="primary" data-copy="settings.save"></button>
+          <button id="reindex" data-copy="settings.reindex"></button>
+        </div>
+        <p class="sheet-note" id="sheet-note"></p>
+        <p class="sheet-meta" id="index-info"></p>
+      </div>
+    </div>
+
+    <script src="/vendor/marked.min.js"></script>
     <script src="/app.js"></script>
   </body>
 </html>

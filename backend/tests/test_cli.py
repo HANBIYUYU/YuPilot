@@ -11,6 +11,7 @@ from unittest import mock
 
 from app.cli import main
 from app.core.config import Settings
+from app.core.copy import t
 
 DOCKER = (
     "# Docker\n\n## Missing key\n\n"
@@ -52,8 +53,7 @@ class CliTest(unittest.TestCase):
             "index", "--corpus", str(self.corpus), "--db", str(self.db), "--offline"
         )
         self.assertEqual(code, 0)
-        self.assertIn("documents=1", output)
-        self.assertIn("dimension=256", output)
+        self.assertIn(t("cli.indexSummary", documents=1, chunks=2, dimension=256).split("/")[-1].strip(), output)
 
     def test_search_prints_the_matching_source(self) -> None:
         self.build_index()
@@ -66,7 +66,7 @@ class CliTest(unittest.TestCase):
     def test_search_without_index_reports_an_error(self) -> None:
         code, output = self.run_cli("search", "anything", "--db", str(self.db), "--offline")
         self.assertEqual(code, 1)
-        self.assertIn("error:", output)
+        self.assertIn("index is empty", output)
 
     def test_index_on_empty_corpus_returns_one(self) -> None:
         empty = self.root / "empty"
@@ -75,7 +75,7 @@ class CliTest(unittest.TestCase):
             "index", "--corpus", str(empty), "--db", str(self.db), "--offline"
         )
         self.assertEqual(code, 1)
-        self.assertIn("no documents", output)
+        self.assertIn(t("cli.noDocuments", dir=empty), output)
 
     def test_ask_without_a_model_returns_three(self) -> None:
         self.build_index()

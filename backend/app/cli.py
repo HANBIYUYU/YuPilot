@@ -1,21 +1,32 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
-from app.agent.prompts import SYSTEM_PROMPT, user_prompt
+from app.agent.prompts import system_prompt, user_prompt
 from app.core.config import Settings
+from app.core.copy import t
+from app.core.paths import corpus_dir
 from app.llm.base import LLMError
-from app.llm.provider import build_chat, build_embeddings
+from app.llm.provider import build_chat, build_embeddings, is_lexical
 from app.rag.evidence import has_evidence
 from app.rag.loader import load_documents
 from app.rag.retriever import Retriever
 from app.rag.store import VectorStore
 
 _BACKEND = Path(__file__).resolve().parents[1]
-DEFAULT_CORPUS = _BACKEND / "corpus"
+DEFAULT_CORPUS = corpus_dir()
 DEFAULT_INDEX = Path(".index") / "index.db"
+
+
+def _allow_inference() -> bool:
+    return os.getenv("ALLOW_INFERENCE", "1").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _min_chars() -> int:
+    return int(os.getenv("CHUNK_MIN_CHARS", "0") or 0)
 
 
 def _snippet(text: str, limit: int = 160) -> str:
@@ -26,15 +37,15 @@ def _snippet(text: str, limit: int = 160) -> str:
 def command_index(args: argparse.Namespace) -> int:
     documents = load_documents(args.corpus)
     if not documents:
-        print(f"no documents found under {args.corpus}")
+        print(t("cli.noDocuments", dir=args.corpus))
         return 1
 
     embeddings = build_embeddings(offline=args.offline)
     with VectorStore(args.db) as store:
-        stats = Retriever(store, embeddings).index(documents)
+        stats = Retriever(store, embeddings).index(documents, min_chars=_min_chars())
 
-    print(f"documents={stats.documents} chunks={stats.chunks} dimension={stats.dimension}")
-    print(f"index={Path(args.db)}")
+    print(t("cli.indexSummary", documents=stats.documents, chunks=stats.chunks, dimension=stats.dimension))
+    print(t("cli.indexPath", path=Path(args.db)))
     return 0
 
 
@@ -42,50 +53,51 @@ def command_search(args: argparse.Namespace) -> int:
     embeddings = build_embeddings(offline=args.offline)
     with VectorStore(args.db) as store:
         hits = Retriever(store, embeddings).search(
-            args.query, args.top_k, require_overlap=args.offline
+            args.query, args.top_k, require_overlap=is_lexical(embeddings)
         )
 
     if not hits:
-        print("no matches")
+        print(t("cli.noMatches"))
         return 2
 
     for rank, hit in enumerate(hits, start=1):
-        print(f"{rank}. {hit.score:.4f}  {hit.source}  [{hit.heading or 'body'}]")
-        print(f"   {_snippet(hit.text)}")
+        print(t("cli.searchLine", rank=rank, score=f"{hit.score:.4f}", source=hit.source, heading=hit.heading or "-"))
+        print("   " + _snippet(hit.text))
     return 0
 
 
 def command_ask(args: argparse.Namespace) -> int:
     embeddings = build_embeddings(offline=args.offline)
+    lexical = is_lexical(embeddings)
     with VectorStore(args.db) as store:
         hits = Retriever(store, embeddings).search(
-            args.query, args.top_k, require_overlap=args.offline
+            args.query, args.top_k, require_overlap=lexical
         )
 
-    if not has_evidence(hits, min_score=args.min_score):
-        print(f"insufficient evidence: best score {hits[0].score if hits else 0:.4f} "
-              f"< threshold {args.min_score}")
+    threshold = args.min_score if args.min_score is not None else (0.15 if lexical else 0.05)
+    if not has_evidence(hits, min_score=threshold):
+        print(t("cli.insufficient", score=f"{(hits[0].score if hits else 0):.4f}", threshold=f"{threshold:.2f}"))
         for hit in hits:
-            print(f"   - {hit.source}: {_snippet(hit.text, 100)}")
+            print("   - " + t("cli.sourceLine", number="-", source=hit.source, heading=hit.heading or "-", score=f"{hit.score:.4f}"))
         return 2
 
     chat = build_chat()
     reply = chat.complete(
         [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt(allow_inference=_allow_inference())},
             {"role": "user", "content": user_prompt(args.query, hits)},
         ]
     )
     answer = (reply.get("content") or "").strip()
     if not answer:
-        print("model returned an empty answer")
+        print(t("cli.emptyAnswer"))
         return 2
 
     print(answer)
     if args.show_sources:
-        print("\nsources:")
+        print("\n" + t("cli.sourcesHeader"))
         for number, hit in enumerate(hits, start=1):
-            print(f"  [{number}] {hit.source}:{hit.heading or 'body'} (score {hit.score:.4f})")
+            print(t("cli.sourceLine", number=number, source=hit.source, heading=hit.heading or "-", score=f"{hit.score:.4f}"))
     return 0
 
 
@@ -140,14 +152,14 @@ def build_parser() -> argparse.ArgumentParser:
     search = subparsers.add_parser("search", help="retrieve passages without a model")
     add_common(search)
     search.add_argument("query")
-    search.add_argument("--top-k", type=int, default=5)
+    search.add_argument("--top-k", type=int, default=8)
     search.set_defaults(handler=command_search)
 
     ask = subparsers.add_parser("ask", help="answer a question with citations")
     add_common(ask)
     ask.add_argument("query")
-    ask.add_argument("--top-k", type=int, default=5)
-    ask.add_argument("--min-score", type=float, default=0.15)
+    ask.add_argument("--top-k", type=int, default=8)
+    ask.add_argument("--min-score", type=float, default=None)
     ask.add_argument("--show-sources", action="store_true")
     ask.set_defaults(handler=command_ask)
 
@@ -164,12 +176,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return int(args.handler(args))
     except LLMError as exc:
-        print(f"error: {exc}")
+        print(t("cli.error", detail=exc))
         if exc.body:
             print(exc.body)
         return 3
     except (FileNotFoundError, ValueError) as exc:
-        print(f"error: {exc}")
+        print(t("cli.error", detail=exc))
         return 1
 
 

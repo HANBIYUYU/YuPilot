@@ -2,22 +2,43 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from app.agent.prompts import SYSTEM_PROMPT, user_prompt
+from app.agent.prompts import system_prompt, user_prompt
 from app.core.config import Settings
+from app.core.copy import t
+from app.core.paths import copy_dir, corpus_dir, frontend_dir
 from app.llm.base import LLMError
-from app.llm.provider import build_chat, build_embeddings
+from app.llm.provider import build_chat, build_embeddings, is_lexical
+from app.agent.streaming import stream_answer
+from app.agent.tool_loop import run_tool_loop
 from app.rag.evidence import has_evidence
+from app.rag.loader import load_documents
 from app.rag.retriever import Hit, Retriever
 from app.rag.store import VectorStore
+from app.tools.executor import ToolExecutor
+from app.tools.session import build_session_registry
 
 _BACKEND = Path(__file__).resolve().parents[1]
-_FRONTEND = _BACKEND.parent / "frontend"
+_FRONTEND = frontend_dir()
+
+_ENV_FIELDS = {
+    "chat_base_url": "MODEL_BASE_URL",
+    "chat_model": "MODEL_NAME",
+    "chat_api_key": "MODEL_API_KEY",
+    "embed_base_url": "EMBEDDING_BASE_URL",
+    "embed_model": "EMBEDDING_MODEL_NAME",
+    "embed_api_key": "EMBEDDING_API_KEY",
+    "embed_dimension": "EMBEDDING_DIMENSION",
+    "allow_inference": "ALLOW_INFERENCE",
+    "corpus_dir": "CORPUS_DIR",
+    "corpus_exclude": "CORPUS_EXCLUDE",
+}
 
 _CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -30,7 +51,54 @@ _CONTENT_TYPES = {
     ".ico": "image/x-icon",
 }
 
-_REFUSAL = "资料里没有能回答这个问题的内容。能补充一下报错原文或版本号吗?"
+_REFUSAL = t("server.refusal")
+
+
+def _env_path() -> Path:
+    override = os.getenv("YUPILOT_CONFIG")
+    if override:
+        return Path(override)
+    return _BACKEND.parent / ".env"
+
+
+def _read_env() -> dict[str, str]:
+    path = _env_path()
+    if not path.is_file():
+        return {}
+    values: dict[str, str] = {}
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        values[key.strip()] = value.strip()
+    return values
+
+
+def _write_env(updates: dict[str, str]) -> None:
+    path = _env_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    values = _read_env()
+    values.update(updates)
+    body = "\n".join(f"{key}={value}" for key, value in values.items())
+    path.write_text(f"# Written by the YuPilot settings panel\n{body}\n", encoding="utf-8")
+    for key, value in values.items():
+        os.environ[key] = value
+
+
+def _allow_inference() -> bool:
+    return os.getenv("ALLOW_INFERENCE", "1").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _min_chars() -> int:
+    return int(os.getenv("CHUNK_MIN_CHARS", "0") or 0)
+
+
+def _masked(secret: str) -> str:
+    if not secret:
+        return ""
+    return f"***{secret[-4:]}" if len(secret) > 8 else "***"
+
 
 
 class Answerer:
@@ -39,38 +107,80 @@ class Answerer:
         db: str | Path,
         *,
         offline: bool,
-        top_k: int = 5,
-        min_score: float = 0.15,
+        top_k: int = 8,
+        min_score: float | None = None,
+        config: Settings | None = None,
     ) -> None:
         self.db = Path(db)
         self.offline = offline
         self.top_k = top_k
         self.min_score = min_score
+        self.config = config
 
     def answer(self, question: str) -> dict[str, Any]:
-        config = Settings.from_env()
+        config = self.config or Settings.from_env()
         embeddings = build_embeddings(config, offline=self.offline)
+        lexical = is_lexical(embeddings)
+        threshold = self.min_score if self.min_score is not None else (0.15 if lexical else 0.05)
+
         with VectorStore(self.db) as store:
-            hits = Retriever(store, embeddings).search(
-                question, self.top_k, require_overlap=self.offline
+            retriever = Retriever(store, embeddings)
+
+            if not config.chat_configured():
+                hits = retriever.search(question, self.top_k, require_overlap=lexical)
+                sources = [_as_source(number, hit) for number, hit in enumerate(hits, start=1)]
+                if not has_evidence(hits, min_score=threshold):
+                    return {"answer": _REFUSAL, "sources": sources, "mode": "refused", "refused": True}
+                return {"answer": _passages_only(hits), "sources": sources, "mode": "retrieval", "refused": False}
+
+            sink: list[dict[str, Any]] = []
+            registry = build_session_registry(
+                retriever, sink, lexical=lexical, corpus_root=corpus_dir()
             )
+            executor = ToolExecutor(registry)
+            chat = build_chat(config)
 
-        sources = [_as_source(number, hit) for number, hit in enumerate(hits, start=1)]
+            def chat_fn(messages: list[dict[str, Any]]) -> dict[str, Any]:
+                return chat.complete(messages, tools=registry.openai_schemas())
 
-        if not has_evidence(hits, min_score=self.min_score):
+            messages = [
+                {"role": "system", "content": t("prompts.agentSystem")},
+                {"role": "user", "content": question},
+            ]
+
+            try:
+                result = run_tool_loop(chat_fn, messages, executor, max_iterations=6)
+            except LLMError as exc:
+                if exc.status is not None and 400 <= exc.status < 500:
+                    return self._single_shot(question, retriever, lexical, config, threshold)
+                raise
+
+            sources = _dedupe_sources(sink)
+            if result.answer:
+                return {"answer": result.answer, "sources": sources, "mode": "model", "refused": False}
+
+            if sink:
+                forced = _force_answer(chat, question, sink)
+                if forced:
+                    return {"answer": forced, "sources": sources, "mode": "model", "refused": False}
+
             return {"answer": _REFUSAL, "sources": sources, "mode": "refused", "refused": True}
 
-        if self.offline or not config.chat_configured():
-            return {
-                "answer": _passages_only(hits),
-                "sources": sources,
-                "mode": "retrieval",
-                "refused": False,
-            }
-
+    def _single_shot(
+        self,
+        question: str,
+        retriever: Retriever,
+        lexical: bool,
+        config: Settings,
+        threshold: float,
+    ) -> dict[str, Any]:
+        hits = retriever.search(question, self.top_k, require_overlap=lexical)
+        sources = [_as_source(number, hit) for number, hit in enumerate(hits, start=1)]
+        if not has_evidence(hits, min_score=threshold):
+            return {"answer": _REFUSAL, "sources": sources, "mode": "refused", "refused": True}
         reply = build_chat(config).complete(
             [
-                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "system", "content": system_prompt(allow_inference=_allow_inference())},
                 {"role": "user", "content": user_prompt(question, hits)},
             ]
         )
@@ -91,6 +201,56 @@ def _as_source(number: int, hit: Hit) -> dict[str, Any]:
     }
 
 
+def _force_answer(chat: Any, question: str, sink: list[dict[str, Any]]) -> str:
+    blocks = [
+        f"[S{index}] {entry['title']} / {entry['heading'] or 'body'}（{entry['source']}）\n{entry['snippet']}"
+        for index, entry in enumerate(sink, start=1)
+    ]
+    prompt = (
+        t("prompts.forceAnswer")
+        + "\n\n"
+        + "\n\n".join(blocks)
+        + f"\n\n{t('prompts.userQuestion')}：{question}"
+    )
+    reply = chat.complete([{"role": "user", "content": prompt}])
+    return (reply.get("content") or "").strip()
+
+
+def _final_prompt(question: str, sink: list[dict[str, Any]]) -> str:
+    if not sink:
+        return t("prompts.noEvidence")
+    blocks = [
+        f"[S{index}] {entry['title']} / {entry['heading'] or 'body'}（{entry['source']}）\n{entry['snippet']}"
+        for index, entry in enumerate(sink[:12], start=1)
+    ]
+    return (
+        t("prompts.forceAnswer")
+        + "\n\n"
+        + "\n\n".join(blocks)
+        + f"\n\n{t('prompts.userQuestion')}：{question}"
+    )
+
+
+def _dedupe_sources(sink: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen: set[str] = set()
+    sources: list[dict[str, Any]] = []
+    for entry in sink:
+        if entry["chunk_id"] in seen:
+            continue
+        seen.add(entry["chunk_id"])
+        sources.append(
+            {
+                "n": len(sources) + 1,
+                "title": entry["title"],
+                "heading": entry["heading"] or "body",
+                "source": entry["source"],
+                "snippet": entry["snippet"],
+                "score": entry["score"],
+            }
+        )
+    return sources[:10]
+
+
 def _passages_only(hits: list[Hit]) -> str:
     lines = ["还没接上模型，先把资料里最接近的几段原文给你："]
     for number, hit in enumerate(hits[:3], start=1):
@@ -109,10 +269,14 @@ class ApiHandler(BaseHTTPRequestHandler):
         if path == "/api/health":
             self._json({"status": "ok", "mode": "offline" if self.answerer.offline else "api"})
             return
+        if path == "/api/settings":
+            self._json(self._settings_payload())
+            return
         self._static(path)
 
     def do_POST(self) -> None:
-        if urlparse(self.path).path != "/api/ask":
+        path = urlparse(self.path).path
+        if path not in ("/api/ask", "/api/ask/stream", "/api/settings", "/api/reindex"):
             self.send_error(HTTPStatus.NOT_FOUND)
             return
 
@@ -124,40 +288,171 @@ class ApiHandler(BaseHTTPRequestHandler):
         try:
             payload = json.loads(self.rfile.read(length) or b"{}")
         except json.JSONDecodeError:
-            self._json({"error": "body must be JSON"}, HTTPStatus.BAD_REQUEST)
+            self._json({"error": t("server.bodyMustBeJson")}, HTTPStatus.BAD_REQUEST)
+            return
+        if not isinstance(payload, dict):
+            self._json({"error": "body must be a JSON object"}, HTTPStatus.BAD_REQUEST)
             return
 
+        try:
+            if path == "/api/settings":
+                self._json(self._save_settings(payload))
+                return
+            if path == "/api/reindex":
+                self._json(self._reindex())
+                return
+            if path == "/api/ask/stream":
+                self._stream_ask(payload)
+                return
+
+            question = str(payload.get("question") or "").strip()
+            if not question:
+                self._json({"error": t("server.questionRequired")}, HTTPStatus.BAD_REQUEST)
+                return
+            self._json(self.answerer.answer(question))
+        except LLMError as exc:
+            self._json({"error": str(exc), "detail": exc.body}, HTTPStatus.BAD_GATEWAY)
+        except (ValueError, FileNotFoundError) as exc:
+            self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+
+    def _sse_start(self) -> None:
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+
+    def _sse(self, event: dict[str, Any]) -> None:
+        payload = json.dumps(event, ensure_ascii=False)
+        self.wfile.write(f"data: {payload}\n\n".encode("utf-8"))
+        self.wfile.flush()
+
+    def _stream_ask(self, payload: dict[str, Any]) -> None:
         question = str(payload.get("question") or "").strip()
         if not question:
-            self._json({"error": "question is required"}, HTTPStatus.BAD_REQUEST)
+            self._json({"error": t("server.questionRequired")}, HTTPStatus.BAD_REQUEST)
             return
 
+        config = Settings.from_env()
+        if not config.chat_configured():
+            self._json({"error": t("server.chatNotConfigured")}, HTTPStatus.BAD_REQUEST)
+            return
+
+        embeddings = build_embeddings(config, offline=self.answerer.offline)
+        lexical = is_lexical(embeddings)
+        sink: list[dict[str, Any]] = []
+
+        self._sse_start()
         try:
-            result = self.answerer.answer(question)
-        except LLMError as exc:
-            self._json({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
+            with VectorStore(self.answerer.db) as store:
+                retriever = Retriever(store, embeddings)
+                registry = build_session_registry(
+                    retriever, sink, lexical=lexical, corpus_root=corpus_dir()
+                )
+                executor = ToolExecutor(registry)
+                chat = build_chat(config)
+                for event in stream_answer(
+                    chat,
+                    registry,
+                    executor,
+                    question,
+                    final_prompt=lambda value: _final_prompt(value, sink),
+                ):
+                    self._sse(event)
+            self._sse({"type": "sources", "sources": _dedupe_sources(sink)})
+            self._sse({"type": "done"})
+        except (BrokenPipeError, ConnectionResetError):
             return
+        except LLMError as exc:
+            self._safe_sse({"type": "error", "message": str(exc), "detail": exc.body})
+        except Exception as exc:  # noqa: BLE001
+            self._safe_sse({"type": "error", "message": str(exc)})
 
-        self._json(result)
+    def _safe_sse(self, event: dict[str, Any]) -> None:
+        try:
+            self._sse(event)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _settings_payload(self) -> dict[str, Any]:
+        config = Settings.from_env()
+        index = {"chunks": 0, "width": 0}
+        if Path(self.answerer.db).exists():
+            with VectorStore(self.answerer.db) as store:
+                index = {"chunks": store.count(), "width": store.vector_width()}
+        return {
+            "chat": {
+                "base_url": config.model_base_url,
+                "model": config.model_name,
+                "key": _masked(config.model_api_key),
+                "configured": config.chat_configured(),
+            },
+            "embedding": {
+                "base_url": config.embedding_base_url,
+                "model": config.embedding_model_name,
+                "key": _masked(config.embedding_api_key),
+                "dimension": config.embedding_dimension,
+                "configured": config.embedding_configured(),
+            },
+            "index": index,
+            "corpus": {
+                "dir": str(corpus_dir()),
+                "exclude": os.getenv("CORPUS_EXCLUDE", ""),
+            },
+            "inference": {"allow": _allow_inference()},
+            "offline_forced": self.answerer.offline,
+            "env_path": str(_env_path()),
+        }
+
+    def _save_settings(self, payload: dict[str, Any]) -> dict[str, Any]:
+        updates: dict[str, str] = {}
+        for field, env_key in _ENV_FIELDS.items():
+            if field not in payload:
+                continue
+            value = payload[field]
+            if isinstance(value, bool):
+                updates[env_key] = "1" if value else "0"
+            else:
+                updates[env_key] = "" if value is None else str(value).strip()
+        _write_env(updates)
+        return {"ok": True, **self._settings_payload()}
+
+    def _reindex(self) -> dict[str, Any]:
+        config = Settings.from_env()
+        embeddings = build_embeddings(config, offline=self.answerer.offline)
+        documents = load_documents(corpus_dir())
+        with VectorStore(self.answerer.db) as store:
+            stats = Retriever(store, embeddings).index(documents, min_chars=_min_chars())
+        return {
+            "documents": stats.documents,
+            "chunks": stats.chunks,
+            "dimension": stats.dimension,
+            "lexical": is_lexical(embeddings),
+        }
 
     def _static(self, path: str) -> None:
+        if path.startswith("/copy/"):
+            self._serve_file(copy_dir() / path[len("/copy/"):], copy_dir())
+            return
         if path in ("", "/"):
             path = "/index.html"
+        self._serve_file(self.root / path.lstrip("/"), self.root)
 
-        candidate = (self.root / path.lstrip("/")).resolve()
+    def _serve_file(self, candidate: Path, root: Path) -> None:
+        resolved = candidate.resolve()
         try:
-            candidate.relative_to(self.root.resolve())
+            resolved.relative_to(root.resolve())
         except ValueError:
             self.send_error(HTTPStatus.FORBIDDEN)
             return
 
-        if not candidate.is_file():
+        if not resolved.is_file():
             self.send_error(HTTPStatus.NOT_FOUND)
             return
 
-        body = candidate.read_bytes()
+        body = resolved.read_bytes()
         self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", _CONTENT_TYPES.get(candidate.suffix, "application/octet-stream"))
+        self.send_header("Content-Type", _CONTENT_TYPES.get(resolved.suffix, "application/octet-stream"))
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -175,7 +470,7 @@ class ApiHandler(BaseHTTPRequestHandler):
         print(f"{self.address_string()} {format % args}")
 
 
-def serve(port: int, db: str, *, offline: bool, top_k: int, min_score: float) -> None:
+def serve(port: int, db: str, *, offline: bool, top_k: int, min_score: float | None) -> None:
     root = _FRONTEND / "dist" if (_FRONTEND / "dist").is_dir() else _FRONTEND
     handler = type(
         "BoundApiHandler",
@@ -200,8 +495,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--db", default=str(Path(".index") / "index.db"))
     parser.add_argument("--offline", action="store_true")
-    parser.add_argument("--top-k", type=int, default=5)
-    parser.add_argument("--min-score", type=float, default=0.15)
+    parser.add_argument("--top-k", type=int, default=8)
+    parser.add_argument("--min-score", type=float, default=None)
     args = parser.parse_args(argv)
 
     if not Path(args.db).exists():

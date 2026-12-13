@@ -1,0 +1,120 @@
+{
+  "app": {
+    "title": "YuPilot",
+    "name": "YuPilot",
+    "tagline": "知识库助手"
+  },
+  "header": {
+    "clearTitle": "清空对话",
+    "settingsTitle": "设置"
+  },
+  "status": {
+    "connecting": "连接中",
+    "connected": "已连接",
+    "demo": "演示模式",
+    "offline": "未连接"
+  },
+  "empty": {
+    "heading": "问点什么",
+    "body": "我会先在你的资料里找依据，找到才回答并标出来源；找不到就说找不到。",
+    "examples": [
+      "第一聚集区的十段结构是什么",
+      "夏和林檎是怎么认识的",
+      "坍缩是什么意思"
+    ]
+  },
+  "composer": {
+    "placeholder": "描述你遇到的问题…",
+    "hint": "Enter 发送，Shift + Enter 换行",
+    "send": "发送"
+  },
+  "badges": {
+    "refused": "没有证据，未作答",
+    "retrieval": "未接模型 · 只给原文"
+  },
+  "sources": {
+    "trigger": "引用了 {count} 个来源"
+  },
+  "messages": {
+    "clearConfirm": "清空当前对话？",
+    "error": "出错了：{detail}",
+    "offline": "连不上后端：{detail}，确认 python -m app.server 正在运行。"
+  },
+  "settings": {
+    "title": "设置",
+    "close": "关闭",
+    "corpusSection": "知识库",
+    "corpusDir": "资料目录",
+    "corpusDirPlaceholder": "F:\\坍缩",
+    "corpusExclude": "排除目录",
+    "corpusExcludePlaceholder": "90 废弃稿,.trash",
+    "modelSection": "回答模型",
+    "baseUrl": "接口地址",
+    "baseUrlPlaceholder": "https://api.deepseek.com/v1",
+    "modelName": "模型名",
+    "modelPlaceholder": "deepseek-flash",
+    "apiKey": "API Key",
+    "keepBlank": "留空则保持不变",
+    "keyPlaceholder": "sk-...",
+    "keySaved": "已保存 {mask}，留空不改",
+    "embeddingSection": "检索向量",
+    "optional": "可选",
+    "embeddingHint": "留空用本地 BM25 检索；填了之后必须重建索引。",
+    "embedBasePlaceholder": "https://api.siliconflow.cn/v1",
+    "embedModelPlaceholder": "BAAI/bge-m3",
+    "embeddingKeyPlaceholder": "留空用本地检索",
+    "dimension": "维度",
+    "dimensionPlaceholder": "1024",
+    "save": "保存",
+    "reindex": "重建索引",
+    "saved": "已保存",
+    "rebuilding": "正在重建索引…",
+    "rebuilt": "索引已重建：{chunks} 个片段 / {dimension} 维",
+    "indexInfo": "索引：{chunks} 个片段 / {width} 维 · 检索：{mode}",
+    "modeApi": "API 向量",
+    "modeLocal": "本地 BM25",
+    "loadFailed": "读取设置失败：{detail}",
+    "saveFailed": "保存失败：{detail}",
+    "reindexFailed": "重建失败：{detail}",
+    "inferenceLabel": "允许推断",
+    "inferenceHint": "开启后模型会给出【推断】结论并标注依据；关闭则只回答资料里明写的内容。"
+  },
+  "server": {
+    "refusal": "资料里没有能回答这个问题的内容。能换个说法，或者指出大概在哪一篇里吗？",
+    "questionRequired": "缺少 question 字段",
+    "bodyMustBeJson": "请求体必须是 JSON",
+    "chatNotConfigured": "还没有配置回答模型"
+  },
+  "prompts": {
+    "system": "只根据给你的编号段落回答问题，不要使用段落之外的知识。引用你实际用到的段落编号，写成 [1]、[2] 这样。如果段落不足以回答，直接说明证据不足，并问清楚缺什么，不要猜测。回答用中文，可以用 Markdown 列表和加粗，但不要编造段落里没有的细节。",
+    "userPrefix": "以下是我检索到的段落：",
+    "userQuestion": "问题",
+    "systemInfer": "基于给你的编号段落回答问题。段落里有直接答案就照实引用，写成 [1]、[2]。段落没有直接答案、但可以合理推导时，先说明资料里没有明说，再用【推断】标出你的结论，并讲清楚依据哪几段、按什么逻辑推出来的。不要引入段落之外的设定或常识。如果连推断的依据都找不到，就直接说证据不足，并指出缺什么。回答用中文，可以用 Markdown 列表和加粗。",
+    "agentSystem": "你是一个基于资料库的助手。回答任何问题前，先调用 search_knowledge 检索资料；如果问题指向某一篇具体文档，可以先用 find_document 定位，再用 read_document 读全文。一次检索不够就换关键词再搜，最多四轮。回答时用 [S1]、[S2] 这样的编号引用你实际用到的检索结果，编号必须来自工具返回的 ref。资料里没有直接答案但可以推导时，先说明资料没明说，再用【推断】标出结论并讲清依据。如果检索两三轮仍然没有依据，就直接说证据不足，不要编造。回答用中文，可用 Markdown。",
+    "forceAnswer": "检索阶段结束。请只根据下面这些已经检索到的片段作答。用 [S1]、[S2] 这样的编号引用；资料没明说但可以推导时，用【推断】标出并讲清依据；确实没有依据才说证据不足。不要再去检索。",
+    "noEvidence": "检索没有找到任何资料。请直接说明证据不足，并问清楚缺什么。"
+  },
+  "cli": {
+    "noDocuments": "在 {dir} 下没有找到文档",
+    "indexSummary": "文档 {documents} 篇 / 片段 {chunks} 个 / 维度 {dimension}",
+    "indexPath": "索引：{path}",
+    "noMatches": "没有匹配的片段",
+    "insufficient": "证据不足：最高分 {score} 低于阈值 {threshold}",
+    "emptyAnswer": "模型返回了空回答",
+    "sourcesHeader": "来源：",
+    "sourceLine": "  [{number}] {source}：{heading}（相关度 {score}）",
+    "error": "错误：{detail}",
+    "searchLine": "{rank}. {score}  {source}  [{heading}]"
+  },
+  "tools": {
+    "searchDescription": "按关键词检索资料库，返回编号片段。可以多次调用，换不同关键词。",
+    "findDescription": "按标题或路径关键词找到具体文档的 doc_id，用于定位章节。",
+    "readDescription": "按 doc_id 读取整篇文档内容，用于通读某一章。",
+    "readNotFound": "没有找到这个 doc_id，先用 find_document 定位。",
+    "resultCount": "{count} 条结果",
+    "charCount": "{count} 字",
+    "running": "调用中…",
+    "thinking": "正在检索资料…",
+    "streamFailed": "回答中断：{detail}"
+  }
+}
