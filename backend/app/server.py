@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
+import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from app.agent.prompts import system_prompt, user_prompt
 from app.core.config import Settings
@@ -116,12 +118,50 @@ class Answerer:
         self.top_k = top_k
         self.min_score = min_score
         self.config = config
+        self.histories: dict[str, list[dict[str, Any]]] = {}
+        self.calls: dict[str, list[dict[str, Any]]] = {}
+        self.context_window = int(os.getenv("MODEL_CONTEXT_WINDOW", "131072"))
 
-    def answer(self, question: str) -> dict[str, Any]:
+    def _history(self, session_id: str) -> list[dict[str, Any]]:
+        return self.histories.setdefault(session_id, [])
+
+    def reset(self, session_id: str) -> None:
+        self.histories.pop(session_id, None)
+
+    def _remember(self, session_id: str, question: str, answer: str | None) -> None:
+        if not answer:
+            return
+        history = self._history(session_id)
+        history.append({"role": "user", "content": question})
+        history.append({"role": "assistant", "content": answer[:1200]})
+        del history[:-8]
+
+    def _stats(self, chat: Any, started: float, rounds: int, steps: int) -> dict[str, Any]:
+        elapsed = max(time.perf_counter() - started, 0.001)
+        usage = getattr(chat, "usage", None)
+        prompt_tokens = getattr(usage, "prompt_tokens", 0)
+        completion_tokens = getattr(usage, "completion_tokens", 0)
+        cache_hit = getattr(usage, "cache_hit", 0)
+        return {
+            "rounds": rounds,
+            "steps": steps,
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+            "cache_hit_tokens": cache_hit,
+            "cache_rate": round(cache_hit / prompt_tokens, 4) if prompt_tokens else 0.0,
+            "elapsed_ms": int(elapsed * 1000),
+            "tokens_per_second": round(completion_tokens / elapsed, 1),
+            "context_used": round(prompt_tokens / self.context_window, 4) if self.context_window else 0.0,
+            "context_window": self.context_window,
+        }
+
+    def answer(self, question: str, session_id: str = "default") -> dict[str, Any]:
         config = self.config or Settings.from_env()
         embeddings = build_embeddings(config, offline=self.offline)
         lexical = is_lexical(embeddings)
         threshold = self.min_score if self.min_score is not None else (0.15 if lexical else 0.05)
+        started = time.perf_counter()
 
         with VectorStore(self.db) as store:
             retriever = Retriever(store, embeddings)
@@ -145,6 +185,7 @@ class Answerer:
 
             messages = [
                 {"role": "system", "content": t("prompts.agentSystem")},
+                *self._history(session_id),
                 {"role": "user", "content": question},
             ]
 
@@ -157,12 +198,26 @@ class Answerer:
 
             sources = _dedupe_sources(sink)
             if result.answer:
-                return {"answer": result.answer, "sources": sources, "mode": "model", "refused": False}
+                self._remember(session_id, question, result.answer)
+                return {
+                    "answer": result.answer,
+                    "sources": sources,
+                    "mode": "model",
+                    "refused": False,
+                    "stats": self._stats(chat, started, result.iterations, len(result.tool_results)),
+                }
 
             if sink:
                 forced = _force_answer(chat, question, sink)
                 if forced:
-                    return {"answer": forced, "sources": sources, "mode": "model", "refused": False}
+                    self._remember(session_id, question, forced)
+                    return {
+                        "answer": forced,
+                        "sources": sources,
+                        "mode": "model",
+                        "refused": False,
+                        "stats": self._stats(chat, started, 6, len(result.tool_results)),
+                    }
 
             return {"answer": _REFUSAL, "sources": sources, "mode": "refused", "refused": True}
 
@@ -219,9 +274,15 @@ def _force_answer(chat: Any, question: str, sink: list[dict[str, Any]]) -> str:
 def _final_prompt(question: str, sink: list[dict[str, Any]]) -> str:
     if not sink:
         return t("prompts.noEvidence")
+    by_score = sorted(sink, key=lambda item: item.get("score", 0), reverse=True)[:4]
+    recent = sink[-4:]
+    picked: list[dict[str, Any]] = []
+    for entry in by_score + recent:
+        if entry not in picked:
+            picked.append(entry)
     blocks = [
-        f"[S{index}] {entry['title']} / {entry['heading'] or 'body'}（{entry['source']}）\n{entry['snippet']}"
-        for index, entry in enumerate(sink[:12], start=1)
+        f"[S{index}] {entry['title']} / {entry['heading'] or 'body'}\n{entry['snippet'][:260]}"
+        for index, entry in enumerate(picked, start=1)
     ]
     return (
         t("prompts.forceAnswer")
@@ -272,11 +333,14 @@ class ApiHandler(BaseHTTPRequestHandler):
         if path == "/api/settings":
             self._json(self._settings_payload())
             return
+        if path == "/api/calls":
+            self._json(self._calls_payload())
+            return
         self._static(path)
 
     def do_POST(self) -> None:
         path = urlparse(self.path).path
-        if path not in ("/api/ask", "/api/ask/stream", "/api/settings", "/api/reindex", "/api/client-log"):
+        if path not in ("/api/ask", "/api/ask/stream", "/api/settings", "/api/reindex", "/api/client-log", "/api/session/reset"):
             self.send_error(HTTPStatus.NOT_FOUND)
             return
 
@@ -304,6 +368,13 @@ class ApiHandler(BaseHTTPRequestHandler):
             if path == "/api/ask/stream":
                 self._stream_ask(payload)
                 return
+            if path == "/api/calls":
+                self._json(self._calls_payload())
+                return
+            if path == "/api/session/reset":
+                self.answerer.reset(str(payload.get("session") or "default"))
+                self._json({"ok": True})
+                return
             if path == "/api/client-log":
                 print(f"[client] {payload.get('message')} {payload.get('detail')}", flush=True)
                 self._json({"ok": True})
@@ -313,11 +384,38 @@ class ApiHandler(BaseHTTPRequestHandler):
             if not question:
                 self._json({"error": t("server.questionRequired")}, HTTPStatus.BAD_REQUEST)
                 return
-            self._json(self.answerer.answer(question))
+            session_id = str(payload.get("session") or "default")
+            self._json(self.answerer.answer(question, session_id))
         except LLMError as exc:
             self._json({"error": str(exc), "detail": exc.body}, HTTPStatus.BAD_GATEWAY)
         except (ValueError, FileNotFoundError) as exc:
             self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+
+    def _calls_payload(self) -> dict[str, Any]:
+        query = parse_qs(urlparse(self.path).query)
+        session_id = (query.get("session") or ["default"])[0]
+        calls = self.answerer.calls.get(session_id, [])
+        try:
+            index = int((query.get("index") or ["-1"])[0])
+        except ValueError:
+            index = -1
+        if index >= 0:
+            if index >= len(calls):
+                return {"error": "no such call"}
+            return {"count": len(calls), "call": calls[index]}
+        return {
+            "count": len(calls),
+            "calls": [
+                {
+                    "index": position,
+                    "kind": call["kind"],
+                    "tools": call["tools"],
+                    "chars": call["chars"],
+                    "summary": call.get("summary", []),
+                }
+                for position, call in enumerate(calls)
+            ],
+        }
 
     def _sse_start(self) -> None:
         self.send_response(HTTPStatus.OK)
@@ -345,6 +443,32 @@ class ApiHandler(BaseHTTPRequestHandler):
         embeddings = build_embeddings(config, offline=self.answerer.offline)
         lexical = is_lexical(embeddings)
         sink: list[dict[str, Any]] = []
+        session_id = str(payload.get("session") or "default")
+        calls: list[dict[str, Any]] = []
+
+        def record_call(kind: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None) -> None:
+            snapshot = copy.deepcopy(messages)
+            calls.append(
+                {
+                    "kind": kind,
+                    "messages": snapshot,
+                    "tools": len(tools or []),
+                    "chars": len(json.dumps(snapshot, ensure_ascii=False)),
+                    "summary": [
+                        {
+                            "role": str(message.get("role")),
+                            "chars": len(json.dumps(message, ensure_ascii=False)),
+                        }
+                        for message in snapshot
+                    ],
+                }
+            )
+
+        started = time.perf_counter()
+        answer_parts: list[str] = []
+        rounds = 0
+        steps = 0
+        chat = None
 
         self._sse_start()
         try:
@@ -360,10 +484,24 @@ class ApiHandler(BaseHTTPRequestHandler):
                     registry,
                     executor,
                     question,
+                    history=self.answerer._history(session_id),
                     final_prompt=lambda value: _final_prompt(value, sink),
+                    on_call=record_call,
                 ):
+                    if event.get("type") == "delta":
+                        answer_parts.append(str(event.get("text") or ""))
+                    elif event.get("type") == "steps":
+                        rounds = int(event.get("rounds") or 0)
+                        steps = int(event.get("steps") or 0)
+                        continue
                     self._sse(event)
+            answer_text = "".join(answer_parts).strip()
+            self.answerer._remember(session_id, question, answer_text or None)
+            self.answerer.calls[session_id] = calls
             self._sse({"type": "sources", "sources": _dedupe_sources(sink)})
+            self._sse({"type": "calls", "count": len(calls)})
+            if chat is not None:
+                self._sse({"type": "stats", "stats": self.answerer._stats(chat, started, rounds, steps)})
             self._sse({"type": "done"})
         except (BrokenPipeError, ConnectionResetError):
             return

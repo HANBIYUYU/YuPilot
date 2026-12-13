@@ -20,7 +20,7 @@ function childEnv() {
 
 function runOnce(args, timeoutMs) {
   return new Promise((resolve, reject) => {
-    const child = spawn(pythonCommand(), args, { cwd: ROOT, env: childEnv() });
+    const child = spawn(pythonCommand(), args, { cwd: ROOT, env: childEnv(), windowsHide: true });
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => {
@@ -109,7 +109,7 @@ async function boot(options) {
     args.push("--offline");
   }
 
-  const child = spawn(pythonCommand(), args, { cwd: ROOT, env: childEnv() });
+  const child = spawn(pythonCommand(), args, { cwd: ROOT, env: childEnv(), windowsHide: true });
   let output = "";
   child.stdout.on("data", (chunk) => {
     output += chunk;

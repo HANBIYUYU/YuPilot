@@ -41,7 +41,8 @@
   "messages": {
     "clearConfirm": "清空当前对话？",
     "error": "出错了：{detail}",
-    "offline": "连不上后端：{detail}，确认 python -m app.server 正在运行。"
+    "offline": "连不上后端：{detail}，确认 python -m app.server 正在运行。",
+    "askLabel": "你问"
   },
   "settings": {
     "title": "设置",
@@ -119,6 +120,20 @@
     "charCount": "{count} 字",
     "running": "调用中…",
     "thinking": "正在检索资料…",
-    "streamFailed": "回答中断：{detail}"
+    "streamFailed": "回答中断：{detail}",
+    "noNewResults": "没有新的结果（这些片段你已经看过了），换关键词或直接用已有片段回答。"
+  },
+  "stats": {
+    "rounds": "{rounds} 轮 {steps} 步",
+    "speed": "{speed} tok/s",
+    "tokens": "{tokens} tok",
+    "cache": "缓存命中 {rate}%",
+    "context": "上下文 {percent}%"
+  },
+  "calls": {
+    "title": "API 请求",
+    "open": "查看 API 请求 ({count})",
+    "count": "共 {count} 次调用，含完整 messages",
+    "expand": "展开完整 JSON"
   }
 }

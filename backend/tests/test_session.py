@@ -57,15 +57,14 @@ class SessionRegistryTest(unittest.TestCase):
         self.assertEqual(len(self.sink), result["count"])
         self.assertIn("snippet", self.sink[0])
 
-    def test_search_refs_keep_increasing_across_calls(self) -> None:
+    def test_repeated_search_returns_no_new_results(self) -> None:
         first = self.call("search_knowledge", query="林檎", top_k=2)
-        second = self.call("search_knowledge", query="夏 醒来", top_k=2)
-        first_refs = [item["ref"] for item in first["results"]]
-        second_refs = [item["ref"] for item in second["results"]]
-        self.assertEqual(first_refs[0], "S1")
-        self.assertGreater(len(first_refs), 0)
-        self.assertGreater(len(second_refs), 0)
-        self.assertNotIn(second_refs[0], first_refs)
+        self.assertIn("results", first)
+        self.assertGreater(first["count"], 0)
+
+        repeat = self.call("search_knowledge", query="林檎", top_k=2)
+        self.assertEqual(repeat["count"], 0)
+        self.assertIn("note", repeat)
 
     def test_find_document_matches_title(self) -> None:
         result = self.call("find_document", keyword="林檎")

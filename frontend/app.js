@@ -54,6 +54,54 @@ window.addEventListener("unhandledrejection", (event) => {
 let copy = null;
 let pending = false;
 
+let sessionId = makeSessionId();
+const totals = { rounds: 0, steps: 0, tokens: 0, prompt: 0, cache: 0, speed: 0, context: 0, cacheRate: "0" };
+const statsBar = document.getElementById("stats");
+const statRounds = document.getElementById("stat-rounds");
+const statTokens = document.getElementById("stat-tokens");
+const statContext = document.getElementById("stat-context");
+
+function makeSessionId() {
+  if (window.crypto && window.crypto.randomUUID) {
+    return window.crypto.randomUUID();
+  }
+  return "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+function formatTokens(value) {
+  if (value >= 1000000) return (value / 1000000).toFixed(1) + "M";
+  if (value >= 1000) return (value / 1000).toFixed(1) + "k";
+  return String(value);
+}
+
+function renderStats() {
+  statsBar.hidden = false;
+  statRounds.textContent =
+    t("stats.rounds", { rounds: totals.rounds, steps: totals.steps }) +
+    " · " +
+    t("stats.speed", { speed: totals.speed });
+  statTokens.textContent =
+    t("stats.tokens", { tokens: formatTokens(totals.tokens) }) +
+    " · " +
+    t("stats.cache", { rate: totals.cacheRate });
+  statContext.textContent = t("stats.context", {
+    percent: Math.round(totals.context * 100),
+  });
+}
+
+function applyStats(stats) {
+  if (!stats) return;
+  totals.rounds += stats.rounds || 0;
+  totals.steps += stats.steps || 0;
+  totals.tokens += stats.total_tokens || 0;
+  totals.prompt += stats.prompt_tokens || 0;
+  totals.cache += stats.cache_hit_tokens || 0;
+  totals.speed = stats.tokens_per_second || 0;
+  totals.context = stats.context_used || 0;
+  totals.cacheRate = totals.prompt ? ((totals.cache / totals.prompt) * 100).toFixed(1) : "0";
+  renderStats();
+}
+
 function lookup(key) {
   return key.split(".").reduce((node, part) => (node == null ? undefined : node[part]), copy);
 }
@@ -153,13 +201,6 @@ function renderEmpty() {
   section.className = "empty";
   section.id = "empty";
 
-  const glyph = document.createElement("div");
-  glyph.className = "empty-glyph";
-  const glyphImage = document.createElement("img");
-  glyphImage.src = "/icon.svg";
-  glyphImage.alt = "";
-  glyph.append(glyphImage);
-
   const heading = document.createElement("h1");
   heading.textContent = t("empty.heading");
 
@@ -193,7 +234,7 @@ function renderEmpty() {
     examples.append(button);
   });
 
-  section.append(glyph, heading, body, examples);
+  section.append(heading, body, examples);
   thread.replaceChildren(section);
   bindExamples();
 }
@@ -207,12 +248,15 @@ function addMessage(role, text) {
   const wrap = document.createElement("div");
   wrap.className = `msg ${role}`;
 
-  const avatar = document.createElement("div");
-  avatar.className = "avatar";
-  avatar.textContent = role === "bot" ? "Y" : "我";
-
   const main = document.createElement("div");
   main.className = "msg-main";
+
+  if (role === "user") {
+    const label = document.createElement("div");
+    label.className = "ask-label";
+    label.textContent = t("messages.askLabel");
+    main.append(label);
+  }
 
   const bubble = document.createElement("div");
   bubble.className = "bubble";
@@ -226,23 +270,43 @@ function addMessage(role, text) {
   }
 
   main.append(bubble);
-  if (role === "bot") {
-    wrap.append(avatar, main);
-  } else {
-    wrap.append(main, avatar);
-  }
+  wrap.append(main);
 
   thread.append(wrap);
   scrollToBottom();
+  updateScrollButton();
   return wrap;
 }
 
-function openSourcePanel(sources) {
+function metaRow(wrap) {
+  const main = wrap.querySelector(".msg-main");
+  let row = main.querySelector(".answer-meta");
+  if (!row) {
+    row = document.createElement("div");
+    row.className = "answer-meta";
+    main.append(row);
+  }
+  return row;
+}
+
+function addCallButton(wrap, count) {
+  if (!count) {
+    return;
+  }
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "sources-trigger call-trigger";
+  button.textContent = t("calls.open", { count });
+  button.addEventListener("click", () => openCallPanel(count));
+  metaRow(wrap).append(button);
+}
+
+async function openSourcePanel(sources) {
   const panel = document.getElementById("source-panel");
   const body = document.getElementById("source-panel-body");
-  const count = document.getElementById("source-panel-count");
+  const counter = document.getElementById("source-panel-count");
   body.replaceChildren();
-  count.textContent = t("sources.panelCount", { count: sources.length });
+  counter.textContent = t("sources.panelCount", { count: sources.length });
 
   sources.forEach((source) => {
     const item = document.createElement("div");
@@ -261,7 +325,7 @@ function openSourcePanel(sources) {
 
     const meta = document.createElement("div");
     meta.className = "source-meta";
-    meta.textContent = `${source.heading} · ${source.source} · ${source.score}`;
+    meta.textContent = source.heading + " · " + source.source + " · " + source.score;
 
     const text = document.createElement("div");
     text.className = "source-text";
@@ -273,6 +337,70 @@ function openSourcePanel(sources) {
   });
 
   panel.hidden = false;
+}
+
+async function openCallPanel(count) {
+  const panel = document.getElementById("call-panel");
+  const body = document.getElementById("call-panel-body");
+  const counter = document.getElementById("call-panel-count");
+  body.replaceChildren();
+  counter.textContent = t("calls.count", { count });
+  panel.hidden = false;
+
+  for (let index = 0; index < count; index += 1) {
+    const url =
+      "/api/calls?session=" + encodeURIComponent(sessionId) + "&index=" + index;
+    let data = null;
+    try {
+      data = await (await fetch(url)).json();
+    } catch {
+      continue;
+    }
+    if (!data || !data.call) {
+      continue;
+    }
+
+    const call = data.call;
+    const block = document.createElement("section");
+    block.className = "call-block";
+
+    const head = document.createElement("div");
+    head.className = "call-head";
+
+    const title = document.createElement("span");
+    title.className = "call-title";
+    title.textContent = "#" + index + " " + call.kind;
+
+    const meta = document.createElement("span");
+    meta.className = "call-meta";
+    meta.textContent =
+      call.messages.length + " 条 · " + call.chars + " 字符" +
+      (call.tools ? " · tools " + call.tools : "");
+
+    head.append(title, meta);
+
+    const roles = document.createElement("div");
+    roles.className = "call-roles";
+    (call.summary || []).forEach((item) => {
+      const chip = document.createElement("span");
+      chip.className = "role-chip";
+      chip.dataset.role = item.role;
+      chip.textContent = item.role + " " + item.chars;
+      roles.append(chip);
+    });
+
+    const details = document.createElement("details");
+    details.className = "call-details";
+    const summary = document.createElement("summary");
+    summary.textContent = t("calls.expand");
+    const pre = document.createElement("pre");
+    pre.className = "call-pre";
+    pre.textContent = JSON.stringify(call.messages, null, 2);
+    details.append(summary, pre);
+
+    block.append(head, roles, details);
+    body.append(block);
+  }
 }
 
 function closeSourcePanel() {
@@ -304,16 +432,12 @@ function addSources(wrap, sources, mode) {
   trigger.append(label);
   trigger.addEventListener("click", () => openSourcePanel(sources));
 
-  wrap.querySelector(".msg-main").append(trigger);
+  metaRow(wrap).append(trigger);
 }
 
 function showTyping() {
   const wrap = document.createElement("div");
   wrap.className = "msg bot";
-
-  const avatar = document.createElement("div");
-  avatar.className = "avatar";
-  avatar.textContent = "Y";
 
   const main = document.createElement("div");
   main.className = "msg-main";
@@ -329,7 +453,7 @@ function showTyping() {
 
   bubble.append(dots);
   main.append(bubble);
-  wrap.append(avatar, main);
+  wrap.append(main);
   thread.append(wrap);
   scrollToBottom();
   return wrap;
@@ -341,6 +465,21 @@ function autoSize() {
 }
 
 function clearThread() {
+  fetch("/api/session/reset", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session: sessionId }),
+  }).catch(() => {});
+  sessionId = makeSessionId();
+  totals.rounds = 0;
+  totals.steps = 0;
+  totals.tokens = 0;
+  totals.prompt = 0;
+  totals.cache = 0;
+  totals.speed = 0;
+  totals.context = 0;
+  totals.cacheRate = "0";
+  statsBar.hidden = true;
   renderEmpty();
   input.focus();
 }
@@ -397,10 +536,6 @@ function createStreamBubble() {
   const wrap = document.createElement("div");
   wrap.className = "msg bot";
 
-  const avatar = document.createElement("div");
-  avatar.className = "avatar";
-  avatar.textContent = "Y";
-
   const main = document.createElement("div");
   main.className = "msg-main";
 
@@ -412,7 +547,7 @@ function createStreamBubble() {
   bubble.append(textNode);
 
   main.append(bubble);
-  wrap.append(avatar, main);
+  wrap.append(main);
   thread.append(wrap);
   scrollToBottom();
 
@@ -460,6 +595,14 @@ function createStreamView(typing) {
       case "sources":
         if (stream) {
           addSources(stream.wrap, event.sources, "model");
+        }
+        return;
+      case "stats":
+        applyStats(event.stats);
+        return;
+      case "calls":
+        if (stream) {
+          addCallButton(stream.wrap, event.count);
         }
         return;
       case "error":
@@ -532,7 +675,7 @@ async function send(question) {
     const response = await fetch("/api/ask/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: text }),
+      body: JSON.stringify({ question: text, session: sessionId }),
     });
 
     if (!response.ok || !response.body) {
@@ -748,6 +891,9 @@ document.addEventListener("keydown", (event) => {
 });
 
 document.getElementById("source-panel-close").addEventListener("click", closeSourcePanel);
+document.getElementById("call-panel-close").addEventListener("click", () => {
+  document.getElementById("call-panel").hidden = true;
+});
 
 const scrollButton = document.getElementById("scroll-bottom");
 

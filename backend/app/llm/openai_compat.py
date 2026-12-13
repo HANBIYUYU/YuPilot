@@ -74,6 +74,22 @@ class OpenAICompatible:
             raise LLMError(f"cannot reach {url}: {exc.reason}") from None
 
 
+class Usage:
+    def __init__(self) -> None:
+        self.prompt_tokens = 0
+        self.completion_tokens = 0
+        self.cache_hit = 0
+        self.cache_miss = 0
+
+    def add(self, payload: dict[str, Any] | None) -> None:
+        if not isinstance(payload, dict):
+            return
+        self.prompt_tokens += int(payload.get("prompt_tokens") or 0)
+        self.completion_tokens += int(payload.get("completion_tokens") or 0)
+        self.cache_hit += int(payload.get("prompt_cache_hit_tokens") or 0)
+        self.cache_miss += int(payload.get("prompt_cache_miss_tokens") or 0)
+
+
 class ChatClient:
     def __init__(
         self,
@@ -86,6 +102,7 @@ class ChatClient:
         self._http = OpenAICompatible(base_url, api_key, timeout)
         self.model = model
         self.temperature = temperature
+        self.usage = Usage()
 
     def stream(
         self,
@@ -97,10 +114,12 @@ class ChatClient:
             "messages": messages,
             "temperature": self.temperature,
             "stream": True,
+            "stream_options": {"include_usage": True},
         }
         if tools:
             payload["tools"] = tools
         for chunk in self._http.stream("/chat/completions", payload):
+            self.usage.add(chunk.get("usage"))
             choices = chunk.get("choices") or []
             if not choices:
                 continue
@@ -122,6 +141,7 @@ class ChatClient:
         if tools:
             payload["tools"] = tools
         data = self._http.post("/chat/completions", payload)
+        self.usage.add(data.get("usage"))
         choices = data.get("choices") or []
         if not choices:
             raise LLMError("response contained no choices", body=json.dumps(data)[:500])

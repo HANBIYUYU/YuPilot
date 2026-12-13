@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const LOG = path.join(__dirname, "electron-startup.log");
+const ICON = path.join(__dirname, "icon.png");
 
 function log(message) {
   const line = `${new Date().toISOString()} ${message}`;
@@ -44,6 +45,9 @@ log("step 4: backend module loaded");
 
 try {
   app.disableHardwareAcceleration();
+if (process.platform === "win32") {
+  app.setAppUserModelId("top.yupilot.app");
+}
   log("step 5: hardware acceleration disabled");
 } catch (error) {
   log(`step 5 failed: ${error.message}`);
@@ -66,7 +70,8 @@ async function createWindow() {
     height: 820,
     minWidth: 720,
     minHeight: 560,
-    backgroundColor: "#eef5fc",
+    backgroundColor: "#06202b",
+    icon: ICON,
     title: "YuPilot",
     show: false,
     autoHideMenuBar: true,

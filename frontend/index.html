@@ -28,7 +28,6 @@
     <div class="app">
       <header class="topbar">
         <div class="brand">
-          <div class="brand-mark"><img src="/icon.svg" alt="" class="brand-icon" /></div>
           <div class="brand-text">
             <strong data-copy="app.name"></strong>
             <span data-copy="app.tagline"></span>
@@ -78,12 +77,28 @@
             </svg>
           </button>
         </div>
+        <div class="stats" id="stats" hidden>
+          <span class="stat" id="stat-rounds"></span>
+          <span class="stat" id="stat-tokens"></span>
+          <span class="stat" id="stat-context"></span>
+        </div>
       </footer>
     </div>
 
     <button id="scroll-bottom" class="scroll-bottom" hidden data-copy-aria="header.scrollBottom">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
     </button>
+
+    <aside class="source-panel call-panel" id="call-panel" hidden>
+      <header class="source-panel-head">
+        <div>
+          <strong data-copy="calls.title"></strong>
+          <div class="source-panel-count" id="call-panel-count"></div>
+        </div>
+        <button id="call-panel-close" class="icon-button" data-copy-aria="settings.close">×</button>
+      </header>
+      <div class="source-panel-body" id="call-panel-body"></div>
+    </aside>
 
     <aside class="source-panel" id="source-panel" hidden>
       <header class="source-panel-head">

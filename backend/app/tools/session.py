@@ -19,7 +19,7 @@ SEARCH_SCHEMA: dict[str, Any] = {
             "type": "integer",
             "minimum": 1,
             "maximum": 10,
-            "default": 5,
+            "default": 4,
             "description": "返回几条，默认 5。",
         },
     },
@@ -76,10 +76,17 @@ def build_session_registry(
             documents_cache.extend(load_documents(corpus_root))
         return documents_cache
 
-    def search_knowledge(query: str, top_k: int = 5) -> dict[str, Any]:
-        hits = retriever.search(query, top_k, require_overlap=lexical)
+    seen: set[str] = set()
+
+    def search_knowledge(query: str, top_k: int = 4) -> dict[str, Any]:
+        hits = retriever.search(query, top_k * 2, require_overlap=lexical)
         results = []
         for hit in hits:
+            if hit.chunk_id in seen:
+                continue
+            seen.add(hit.chunk_id)
+            if len(results) >= top_k:
+                continue
             sink.append(
                 {
                     "chunk_id": hit.chunk_id,
@@ -95,11 +102,11 @@ def build_session_registry(
                     "ref": f"S{len(sink)}",
                     "title": hit.title,
                     "heading": hit.heading,
-                    "source": hit.source,
-                    "score": round(hit.score, 4),
-                    "text": hit.text[:800],
+                    "snippet": " ".join(hit.text.split())[:220],
                 }
             )
+        if not results:
+            return {"count": 0, "note": t("tools.noNewResults")}
         return {"count": len(results), "results": results}
 
     def find_document(keyword: str) -> dict[str, Any]:

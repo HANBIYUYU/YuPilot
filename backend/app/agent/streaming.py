@@ -23,16 +23,25 @@ def stream_answer(
     executor: ToolExecutor,
     question: str,
     *,
+    history: list[dict[str, Any]] | None = None,
     max_rounds: int = 6,
     final_prompt: Callable[[str], str] | None = None,
+    on_call: Callable[[str, list[dict[str, Any]], list[dict[str, Any]] | None], None] | None = None,
 ) -> Iterator[dict[str, Any]]:
     conversation: list[dict[str, Any]] = [
         {"role": "system", "content": t("prompts.agentSystem")},
+        *(history or []),
         {"role": "user", "content": question},
     ]
+    rounds = 0
+    steps = 0
 
+    tools = registry.openai_schemas()
     for _round in range(max_rounds):
-        reply = chat.complete(conversation, tools=registry.openai_schemas())
+        rounds += 1
+        if on_call is not None:
+            on_call("tool-round", conversation, tools)
+        reply = chat.complete(conversation, tools=tools)
         conversation.append(reply)
         calls = reply.get("tool_calls") or []
         if not calls:
@@ -42,6 +51,7 @@ def stream_answer(
             function = call.get("function") or {}
             name = function.get("name") or ""
             arguments = function.get("arguments") or "{}"
+            steps += 1
             yield {"type": "tool_call", "name": name, "arguments": arguments}
 
             result = executor.execute_call(
@@ -55,8 +65,16 @@ def stream_answer(
                 "summary": _summarize_content(result.content) if result.ok else (result.error or ""),
             }
 
+    yield {"type": "steps", "rounds": rounds, "steps": steps}
+
     if final_prompt is not None:
-        conversation.append({"role": "user", "content": final_prompt(question)})
+        conversation = [
+            {"role": "system", "content": t("prompts.agentSystem")},
+            {"role": "user", "content": final_prompt(question)},
+        ]
+
+    if on_call is not None:
+        on_call("final", conversation, None)
 
     for text in chat.stream(conversation):
         yield {"type": "delta", "text": text}
