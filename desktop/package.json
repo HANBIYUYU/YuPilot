@@ -1,0 +1,15 @@
+{
+  "name": "yupilot-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Electron shell for the YuPilot technical support app",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron --no-sandbox main.js",
+    "start:secure": "electron main.js",
+    "self-test": "node backend.js --self-test"
+  },
+  "devDependencies": {
+    "electron": "^44.7.0"
+  }
+}

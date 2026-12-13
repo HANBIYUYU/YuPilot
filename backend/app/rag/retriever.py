@@ -5,6 +5,7 @@ from typing import Any
 
 from app.llm.base import EmbeddingModel
 from app.rag.chunker import chunk_documents
+from app.rag.evidence import tokenize
 from app.rag.loader import Document
 from app.rag.store import ScoredChunk, VectorStore
 
@@ -71,8 +72,14 @@ class Retriever:
         dimension = len(vectors[0]) if vectors else getattr(self.embeddings, "dimension", 0)
         return IndexStats(documents=len(documents), chunks=len(chunks), dimension=dimension)
 
-    def search(self, query: str, top_k: int = 5) -> list[Hit]:
+    def search(self, query: str, top_k: int = 5, *, require_overlap: bool = False) -> list[Hit]:
         if self.store.count() == 0:
             raise ValueError("index is empty; run `python -m app.cli index` first")
         vector = self.embeddings.embed([query])[0]
-        return [Hit.from_scored(scored) for scored in self.store.search(vector, top_k)]
+        scored = self.store.search(vector, top_k * 4 if require_overlap else top_k)
+        if require_overlap:
+            query_tokens = set(tokenize(query))
+            scored = [
+                item for item in scored if query_tokens & set(tokenize(item.chunk.text))
+            ][:top_k]
+        return [Hit.from_scored(item) for item in scored]

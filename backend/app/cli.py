@@ -4,35 +4,23 @@ import argparse
 import sys
 from pathlib import Path
 
+from app.agent.prompts import SYSTEM_PROMPT, user_prompt
 from app.core.config import Settings
 from app.llm.base import LLMError
 from app.llm.provider import build_chat, build_embeddings
+from app.rag.evidence import has_evidence
 from app.rag.loader import load_documents
-from app.rag.retriever import Hit, Retriever
+from app.rag.retriever import Retriever
 from app.rag.store import VectorStore
 
 _BACKEND = Path(__file__).resolve().parents[1]
 DEFAULT_CORPUS = _BACKEND / "corpus"
 DEFAULT_INDEX = Path(".index") / "index.db"
 
-SYSTEM_PROMPT = (
-    "You answer technical support questions using only the numbered passages given to "
-    "you. Cite the passage numbers you used, like [1]. If the passages do not contain "
-    "the answer, say that the evidence is insufficient and ask for the missing detail. "
-    "Never use knowledge from outside the passages."
-)
-
 
 def _snippet(text: str, limit: int = 160) -> str:
     collapsed = " ".join(text.split())
     return collapsed[:limit] + ("..." if len(collapsed) > limit else "")
-
-
-def _user_prompt(question: str, hits: list[Hit]) -> str:
-    passages = []
-    for number, hit in enumerate(hits, start=1):
-        passages.append(f"[{number}] {hit.title} / {hit.heading or 'body'} ({hit.source})\n{hit.text}")
-    return "Passages:\n\n" + "\n\n".join(passages) + f"\n\nQuestion: {question}"
 
 
 def command_index(args: argparse.Namespace) -> int:
@@ -53,7 +41,9 @@ def command_index(args: argparse.Namespace) -> int:
 def command_search(args: argparse.Namespace) -> int:
     embeddings = build_embeddings(offline=args.offline)
     with VectorStore(args.db) as store:
-        hits = Retriever(store, embeddings).search(args.query, args.top_k)
+        hits = Retriever(store, embeddings).search(
+            args.query, args.top_k, require_overlap=args.offline
+        )
 
     if not hits:
         print("no matches")
@@ -68,9 +58,11 @@ def command_search(args: argparse.Namespace) -> int:
 def command_ask(args: argparse.Namespace) -> int:
     embeddings = build_embeddings(offline=args.offline)
     with VectorStore(args.db) as store:
-        hits = Retriever(store, embeddings).search(args.query, args.top_k)
+        hits = Retriever(store, embeddings).search(
+            args.query, args.top_k, require_overlap=args.offline
+        )
 
-    if not hits or hits[0].score < args.min_score:
+    if not has_evidence(hits, min_score=args.min_score):
         print(f"insufficient evidence: best score {hits[0].score if hits else 0:.4f} "
               f"< threshold {args.min_score}")
         for hit in hits:
@@ -81,7 +73,7 @@ def command_ask(args: argparse.Namespace) -> int:
     reply = chat.complete(
         [
             {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": _user_prompt(args.query, hits)},
+            {"role": "user", "content": user_prompt(args.query, hits)},
         ]
     )
     answer = (reply.get("content") or "").strip()
@@ -155,7 +147,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(ask)
     ask.add_argument("query")
     ask.add_argument("--top-k", type=int, default=5)
-    ask.add_argument("--min-score", type=float, default=0.25)
+    ask.add_argument("--min-score", type=float, default=0.15)
     ask.add_argument("--show-sources", action="store_true")
     ask.set_defaults(handler=command_ask)
 

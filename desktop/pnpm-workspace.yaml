@@ -1,0 +1,5 @@
+allowBuilds:
+  electron: true
+
+storeDir: F:\npm\node_global\store
+packageImportMethod: copy

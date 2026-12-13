@@ -17,14 +17,20 @@ DEFAULT_QUESTIONS = _BACKEND / "eval" / "questions.json"
 DEFAULT_INDEX = Path(".index") / "eval.db"
 
 
-def grade(items: list[dict[str, Any]], retriever: Retriever, top_k: int) -> list[dict[str, Any]]:
+def grade(
+    items: list[dict[str, Any]],
+    retriever: Retriever,
+    top_k: int,
+    *,
+    require_overlap: bool,
+) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for item in items:
         expected = set(item.get("expected") or [])
         if not expected:
             rows.append({"item": item, "rank": None, "skipped": True})
             continue
-        hits = retriever.search(item["question"], top_k)
+        hits = retriever.search(item["question"], top_k, require_overlap=require_overlap)
         rank = next(
             (index + 1 for index, hit in enumerate(hits) if hit.doc_id in expected),
             None,
@@ -96,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     with VectorStore(args.db) as store:
         retriever = Retriever(store, build_embeddings(offline=args.offline))
         stats = retriever.index(documents)
-        rows = grade(items, retriever, args.top_k)
+        rows = grade(items, retriever, args.top_k, require_overlap=args.offline)
         summary = summarize(rows)
 
     mode = "offline hashing embeddings" if args.offline else "api embeddings"

@@ -6,6 +6,9 @@ venv/
 .env
 .index/
 *.db
+node_modules/
+desktop/electron-startup.log
+desktop/.userdata/
 
 
 .vscode/

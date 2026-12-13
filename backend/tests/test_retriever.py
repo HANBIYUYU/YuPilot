@@ -83,6 +83,21 @@ class RetrieverTest(unittest.TestCase):
                 store.search([0.1] * 8, 1)
         self.assertIn("dimension mismatch", str(ctx.exception))
 
+    def test_overlap_filter_drops_chunks_without_shared_tokens(self) -> None:
+        with VectorStore(self.db) as store:
+            retriever = Retriever(store, HashingEmbeddings())
+            retriever.index(self.documents)
+            hits = retriever.search("zzz qqq", 3, require_overlap=True)
+        self.assertEqual(hits, [])
+
+    def test_overlap_filter_keeps_the_matching_document(self) -> None:
+        with VectorStore(self.db) as store:
+            retriever = Retriever(store, HashingEmbeddings())
+            retriever.index(self.documents)
+            hits = retriever.search("MODEL_API_KEY missing", 3, require_overlap=True)
+        self.assertTrue(hits)
+        self.assertEqual(hits[0].doc_id, "docker")
+
     def test_missing_corpus_directory_raises(self) -> None:
         with self.assertRaises(FileNotFoundError):
             load_documents(self.root / "nope")

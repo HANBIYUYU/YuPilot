@@ -1,28 +1,11 @@
 from __future__ import annotations
 
 import math
-import re
 import zlib
 from dataclasses import dataclass
 from typing import Sequence
 
-_SPLIT = re.compile(r"[^0-9a-z_]+")
-_STOPWORDS = frozenset(
-    {
-        "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does",
-        "for", "from", "how", "i", "if", "in", "is", "it", "my", "of", "on",
-        "or", "that", "the", "this", "to", "was", "what", "when", "where",
-        "which", "why", "with", "you",
-    }
-)
-
-
-def tokenize(text: str) -> list[str]:
-    return [
-        token
-        for token in _SPLIT.split(text.lower())
-        if token and token not in _STOPWORDS
-    ]
+from app.rag.evidence import tokenize
 
 
 def _bucket(token: str, dimension: int) -> int:
