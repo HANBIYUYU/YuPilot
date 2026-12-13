@@ -23,7 +23,33 @@ const fields = {
   embedModel: document.getElementById("embed-model"),
   embedKey: document.getElementById("embed-key"),
   embedDim: document.getElementById("embed-dim"),
+  droplets: document.getElementById("droplets-toggle"),
 };
+
+const EXAMPLE_ICONS = [
+  '<svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg>',
+  '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.2"/><path d="M5 20c0-3.6 3.1-5.5 7-5.5s7 1.9 7 5.5"/></svg>',
+  '<svg viewBox="0 0 24 24"><path d="M12 3c3.3 3.6 5.5 6.3 5.5 9a5.5 5.5 0 1 1-11 0c0-2.7 2.2-5.4 5.5-9Z"/></svg>',
+];
+
+function reportClientError(message, detail) {
+  try {
+    fetch("/api/client-log", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: String(message), detail: String(detail || "") }),
+    });
+  } catch {
+    // reporting must never throw
+  }
+}
+
+window.addEventListener("error", (event) => {
+  reportClientError(event.message, event.filename + ":" + event.lineno + ":" + event.colno);
+});
+window.addEventListener("unhandledrejection", (event) => {
+  reportClientError("unhandledrejection", String(event.reason));
+});
 
 let copy = null;
 let pending = false;
@@ -129,7 +155,10 @@ function renderEmpty() {
 
   const glyph = document.createElement("div");
   glyph.className = "empty-glyph";
-  glyph.textContent = "Y";
+  const glyphImage = document.createElement("img");
+  glyphImage.src = "/icon.svg";
+  glyphImage.alt = "";
+  glyph.append(glyphImage);
 
   const heading = document.createElement("h1");
   heading.textContent = t("empty.heading");
@@ -140,10 +169,27 @@ function renderEmpty() {
   const examples = document.createElement("div");
   examples.className = "examples";
   examples.id = "examples";
-  items("empty.examples").forEach((text) => {
+  items("empty.examples").forEach((text, index) => {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = text;
+    button.className = "example-card";
+
+    const icon = document.createElement("span");
+    icon.className = "example-icon";
+    icon.innerHTML = EXAMPLE_ICONS[index % EXAMPLE_ICONS.length];
+
+    const body = document.createElement("span");
+    body.className = "example-body";
+    const title = document.createElement("span");
+    title.className = "example-title";
+    title.textContent = text;
+    body.append(title);
+
+    const arrow = document.createElement("span");
+    arrow.className = "example-arrow";
+    arrow.textContent = "→";
+
+    button.append(icon, body, arrow);
     examples.append(button);
   });
 
@@ -191,6 +237,48 @@ function addMessage(role, text) {
   return wrap;
 }
 
+function openSourcePanel(sources) {
+  const panel = document.getElementById("source-panel");
+  const body = document.getElementById("source-panel-body");
+  const count = document.getElementById("source-panel-count");
+  body.replaceChildren();
+  count.textContent = t("sources.panelCount", { count: sources.length });
+
+  sources.forEach((source) => {
+    const item = document.createElement("div");
+    item.className = "source-item";
+
+    const index = document.createElement("span");
+    index.className = "source-index";
+    index.textContent = String(source.n);
+
+    const content = document.createElement("div");
+    content.className = "source-body";
+
+    const title = document.createElement("div");
+    title.className = "source-title";
+    title.textContent = source.title;
+
+    const meta = document.createElement("div");
+    meta.className = "source-meta";
+    meta.textContent = `${source.heading} · ${source.source} · ${source.score}`;
+
+    const text = document.createElement("div");
+    text.className = "source-text";
+    text.textContent = source.snippet;
+
+    content.append(title, meta, text);
+    item.append(index, content);
+    body.append(item);
+  });
+
+  panel.hidden = false;
+}
+
+function closeSourcePanel() {
+  document.getElementById("source-panel").hidden = true;
+}
+
 function addSources(wrap, sources, mode) {
   const bubble = wrap.querySelector(".bubble");
 
@@ -205,62 +293,18 @@ function addSources(wrap, sources, mode) {
     return;
   }
 
-  const box = document.createElement("div");
-  box.className = "sources";
-
   const trigger = document.createElement("button");
   trigger.type = "button";
   trigger.className = "sources-trigger";
-  trigger.setAttribute("aria-expanded", "false");
+  trigger.innerHTML =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10" /></svg>';
 
   const label = document.createElement("span");
   label.textContent = t("sources.trigger", { count: sources.length });
-  const chevron = document.createElement("span");
-  chevron.className = "chevron";
-  chevron.textContent = "⌄";
-  trigger.append(label, chevron);
+  trigger.append(label);
+  trigger.addEventListener("click", () => openSourcePanel(sources));
 
-  const panel = document.createElement("div");
-  panel.className = "sources-panel";
-  panel.hidden = true;
-
-  sources.forEach((source) => {
-    const row = document.createElement("div");
-    row.className = "source-row";
-
-    const icon = document.createElement("span");
-    icon.className = "source-icon";
-    icon.textContent = "▤";
-
-    const body = document.createElement("div");
-    body.className = "source-body";
-
-    const title = document.createElement("div");
-    title.className = "source-title";
-    title.textContent = source.title;
-
-    const meta = document.createElement("div");
-    meta.className = "source-meta";
-    meta.textContent = `${source.heading} · ${source.source} · ${source.score}`;
-
-    const text = document.createElement("div");
-    text.className = "source-text";
-    text.textContent = source.snippet;
-
-    body.append(title, meta, text);
-    row.append(icon, body);
-    panel.append(row);
-  });
-
-  trigger.addEventListener("click", () => {
-    const willOpen = panel.hidden;
-    panel.hidden = !willOpen;
-    trigger.setAttribute("aria-expanded", String(willOpen));
-    box.dataset.open = willOpen ? "true" : "false";
-  });
-
-  box.append(trigger, panel);
-  wrap.querySelector(".msg-main").append(box);
+  wrap.querySelector(".msg-main").append(trigger);
 }
 
 function showTyping() {
@@ -384,6 +428,93 @@ function renderStreamText(node, source) {
   }
 }
 
+function createStreamView(typing) {
+  let stream = null;
+  let buffer = "";
+  let toolRow = null;
+  let lastRender = 0;
+  let renderTimer = null;
+
+  function ensureBubble() {
+    if (!stream) {
+      typing.remove();
+      stream = createStreamBubble();
+    }
+  }
+
+  function handleEvent(event) {
+    switch (event.type) {
+      case "tool_call":
+        ensureBubble();
+        toolRow = createToolRow(stream.wrap, event.name, event.arguments);
+        return;
+      case "tool_result":
+        finishToolRow(toolRow, event.ok, event.summary);
+        toolRow = null;
+        return;
+      case "delta":
+        ensureBubble();
+        buffer += event.text;
+        scheduleRender();
+        return;
+      case "sources":
+        if (stream) {
+          addSources(stream.wrap, event.sources, "model");
+        }
+        return;
+      case "error":
+        if (!stream) {
+          typing.remove();
+          addMessage("bot", t("tools.streamFailed", { detail: event.message }));
+          return;
+        }
+        buffer += "\n\n" + t("tools.streamFailed", { detail: event.message });
+        renderStreamText(stream.textNode, buffer);
+    }
+  }
+
+  function renderAt(timestamp) {
+    lastRender = timestamp;
+    renderStreamText(stream.textNode, buffer);
+    scrollToBottom();
+  }
+
+  function scheduleRender() {
+    const now = performance.now();
+    if (now - lastRender > 90) {
+      renderAt(now);
+      return;
+    }
+    if (renderTimer) {
+      return;
+    }
+    renderTimer = window.setTimeout(() => {
+      renderTimer = null;
+      renderAt(performance.now());
+    }, 90);
+  }
+
+  function finish() {
+    if (typing.parentNode) {
+      typing.remove();
+    }
+    if (!stream) {
+      addMessage("bot", t("messages.error", { detail: "empty stream" }));
+      return;
+    }
+    renderStreamText(stream.textNode, buffer);
+    stream.bubble.classList.remove("streaming");
+  }
+
+  function cancelRender() {
+    if (renderTimer) {
+      window.clearTimeout(renderTimer);
+    }
+  }
+
+  return { handleEvent, finish, cancelRender };
+}
+
 async function send(question) {
   const text = (question !== undefined ? question : input.value).trim();
   if (!text || pending) {
@@ -393,36 +524,10 @@ async function send(question) {
   input.value = "";
   autoSize();
   addMessage("user", text);
-
   pending = true;
   sendButton.disabled = true;
-
   const typing = showTyping();
-  let stream = null;
-  let buffer = "";
-  let toolRow = null;
-  let lastRender = 0;
-  let renderTimer = null;
-
-  const scheduleRender = () => {
-    const now = performance.now();
-    if (now - lastRender > 90) {
-      lastRender = now;
-      renderStreamText(stream.textNode, buffer);
-      scrollToBottom();
-      return;
-    }
-    if (renderTimer) {
-      return;
-    }
-    renderTimer = window.setTimeout(() => {
-      renderTimer = null;
-      lastRender = performance.now();
-      renderStreamText(stream.textNode, buffer);
-      scrollToBottom();
-    }, 90);
-  };
-
+  const view = createStreamView(typing);
   try {
     const response = await fetch("/api/ask/stream", {
       method: "POST",
@@ -461,55 +566,16 @@ async function send(question) {
         } catch {
           continue;
         }
-
-        if (event.type === "tool_call") {
-          if (!stream) {
-            typing.remove();
-            stream = createStreamBubble();
-          }
-          toolRow = createToolRow(stream.wrap, event.name, event.arguments);
-        } else if (event.type === "tool_result") {
-          finishToolRow(toolRow, event.ok, event.summary);
-          toolRow = null;
-        } else if (event.type === "delta") {
-          if (!stream) {
-            typing.remove();
-            stream = createStreamBubble();
-          }
-          buffer += event.text;
-          scheduleRender();
-        } else if (event.type === "sources") {
-          if (stream) {
-            addSources(stream.wrap, event.sources, "model");
-          }
-        } else if (event.type === "error") {
-          if (!stream) {
-            typing.remove();
-            addMessage("bot", t("tools.streamFailed", { detail: event.message }));
-          } else {
-            buffer += "\n\n" + t("tools.streamFailed", { detail: event.message });
-            renderStreamText(stream.textNode, buffer);
-          }
-        }
+        view.handleEvent(event);
       }
     }
 
-    if (typing.parentNode) {
-      typing.remove();
-    }
-    if (!stream) {
-      addMessage("bot", t("messages.error", { detail: "empty stream" }));
-    } else {
-      renderStreamText(stream.textNode, buffer);
-      stream.bubble.classList.remove("streaming");
-    }
+    view.finish();
   } catch (error) {
     typing.remove();
     addMessage("bot", t("messages.offline", { detail: error.message }));
   } finally {
-    if (renderTimer) {
-      window.clearTimeout(renderTimer);
-    }
+    view.cancelRender();
     pending = false;
     sendButton.disabled = false;
     input.focus();
@@ -534,6 +600,9 @@ async function loadSettings() {
       : t("settings.embeddingKeyPlaceholder");
     fields.embedDim.value = data.embedding.dimension || "";
     fields.allowInference.checked = Boolean(data.inference && data.inference.allow);
+    if (window.droplets) {
+      fields.droplets.checked = window.droplets.isEnabled();
+    }
 
     const mode = t(data.embedding.configured ? "settings.modeApi" : "settings.modeLocal");
     indexInfo.textContent = t("settings.indexInfo", {
@@ -661,11 +730,35 @@ clearButton.addEventListener("click", () => {
   clearThread();
 });
 saveButton.addEventListener("click", saveSettings);
+fields.droplets.addEventListener("change", () => {
+  if (window.droplets) {
+    window.droplets.setEnabled(fields.droplets.checked);
+  }
+});
 reindexButton.addEventListener("click", reindex);
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !sheet.hidden) {
-    closeSheet();
+  if (event.key !== "Escape") {
+    return;
   }
+  if (!sheet.hidden) {
+    closeSheet();
+    return;
+  }
+  closeSourcePanel();
+});
+
+document.getElementById("source-panel-close").addEventListener("click", closeSourcePanel);
+
+const scrollButton = document.getElementById("scroll-bottom");
+
+function updateScrollButton() {
+  const distance = thread.scrollHeight - thread.scrollTop - thread.clientHeight;
+  scrollButton.hidden = distance < 160;
+}
+
+thread.addEventListener("scroll", updateScrollButton, { passive: true });
+scrollButton.addEventListener("click", () => {
+  thread.scrollTo({ top: thread.scrollHeight, behavior: "smooth" });
 });
 
 async function init() {

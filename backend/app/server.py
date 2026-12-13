@@ -276,7 +276,7 @@ class ApiHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlparse(self.path).path
-        if path not in ("/api/ask", "/api/ask/stream", "/api/settings", "/api/reindex"):
+        if path not in ("/api/ask", "/api/ask/stream", "/api/settings", "/api/reindex", "/api/client-log"):
             self.send_error(HTTPStatus.NOT_FOUND)
             return
 
@@ -303,6 +303,10 @@ class ApiHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/ask/stream":
                 self._stream_ask(payload)
+                return
+            if path == "/api/client-log":
+                print(f"[client] {payload.get('message')} {payload.get('detail')}", flush=True)
+                self._json({"ok": True})
                 return
 
             question = str(payload.get("question") or "").strip()

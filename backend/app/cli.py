@@ -16,7 +16,6 @@ from app.rag.loader import load_documents
 from app.rag.retriever import Retriever
 from app.rag.store import VectorStore
 
-_BACKEND = Path(__file__).resolve().parents[1]
 DEFAULT_CORPUS = corpus_dir()
 DEFAULT_INDEX = Path(".index") / "index.db"
 

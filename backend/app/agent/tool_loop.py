@@ -21,6 +21,19 @@ class LoopResult:
         return self.stopped == "answer"
 
 
+def _duplicate_result(name: str, call_id: str) -> ToolResult:
+    return ToolResult(
+        name=name,
+        tool_call_id=call_id,
+        ok=False,
+        error_type="duplicate_tool_call",
+        error=(
+            f"{name} was already called with identical arguments; "
+            "change the query or answer with the evidence you have"
+        ),
+    )
+
+
 def run_tool_loop(
     chat: ChatFn,
     messages: list[dict[str, Any]],
@@ -52,7 +65,7 @@ def run_tool_loop(
                 tool_results=tool_results,
             )
 
-        duplicate_round = 0
+        duplicate_count = 0
         for call in calls:
             function = call.get("function") or {}
             name = function.get("name") or ""
@@ -61,17 +74,8 @@ def run_tool_loop(
 
             signature = (name, arguments)
             if signature in seen_calls:
-                duplicate_round += 1
-                result = ToolResult(
-                    name=name,
-                    tool_call_id=call_id,
-                    ok=False,
-                    error_type="duplicate_tool_call",
-                    error=(
-                        f"{name} was already called with identical arguments; "
-                        "change the query or answer with the evidence you have"
-                    ),
-                )
+                duplicate_count += 1
+                result = _duplicate_result(name, call_id)
             else:
                 seen_calls.add(signature)
                 result = executor.execute_call(
@@ -81,7 +85,7 @@ def run_tool_loop(
             tool_results.append(result)
             conversation.append(result.to_message())
 
-        if duplicate_round == len(calls):
+        if duplicate_count == len(calls):
             return LoopResult(
                 answer=None,
                 messages=conversation,

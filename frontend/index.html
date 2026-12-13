@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#06202b" />
+    <meta name="theme-color" content="#eef5fc" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>YuPilot</title>
@@ -13,13 +13,22 @@
       rel="stylesheet"
       href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter/index.css"
     />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-sc/600.css"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/@fontsource/cormorant-garamond/600.css"
+    />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
+    <canvas id="droplets" class="droplets" aria-hidden="true"></canvas>
     <div class="app">
       <header class="topbar">
         <div class="brand">
-          <div class="brand-mark">Y</div>
+          <div class="brand-mark"><img src="/icon.svg" alt="" class="brand-icon" /></div>
           <div class="brand-text">
             <strong data-copy="app.name"></strong>
             <span data-copy="app.tagline"></span>
@@ -72,6 +81,21 @@
       </footer>
     </div>
 
+    <button id="scroll-bottom" class="scroll-bottom" hidden data-copy-aria="header.scrollBottom">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+    </button>
+
+    <aside class="source-panel" id="source-panel" hidden>
+      <header class="source-panel-head">
+        <div>
+          <strong data-copy="sources.panelTitle"></strong>
+          <div class="source-panel-count" id="source-panel-count"></div>
+        </div>
+        <button id="source-panel-close" class="icon-button" data-copy-aria="settings.close">×</button>
+      </header>
+      <div class="source-panel-body" id="source-panel-body"></div>
+    </aside>
+
     <div class="sheet" id="sheet" hidden>
       <div class="sheet-panel">
         <header class="sheet-head">
@@ -116,6 +140,10 @@
             <span data-copy="settings.inferenceLabel"></span>
           </label>
           <p class="sheet-hint" data-copy="settings.inferenceHint"></p>
+          <label class="switch-row">
+            <input id="droplets-toggle" type="checkbox" />
+            <span data-copy="settings.dropletsLabel"></span>
+          </label>
         </section>
 
         <section class="sheet-section">
@@ -156,5 +184,6 @@
 
     <script src="/vendor/marked.min.js"></script>
     <script src="/app.js"></script>
+    <script src="/droplets.js"></script>
   </body>
 </html>

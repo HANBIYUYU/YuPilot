@@ -7,7 +7,7 @@ from app.tools.executor import ToolCall, ToolExecutor
 from app.tools.registry import ToolRegistry
 
 
-def _summary(name: str, content: Any) -> str:
+def _summarize_content(content: Any) -> str:
     if not isinstance(content, dict):
         return ""
     if "count" in content:
@@ -52,7 +52,7 @@ def stream_answer(
                 "type": "tool_result",
                 "name": name,
                 "ok": result.ok,
-                "summary": _summary(name, result.content) if result.ok else (result.error or ""),
+                "summary": _summarize_content(result.content) if result.ok else (result.error or ""),
             }
 
     if final_prompt is not None:

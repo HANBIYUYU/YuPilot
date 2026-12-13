@@ -6,7 +6,8 @@
   },
   "header": {
     "clearTitle": "清空对话",
-    "settingsTitle": "设置"
+    "settingsTitle": "设置",
+    "scrollBottom": "回到底部"
   },
   "status": {
     "connecting": "连接中",
@@ -33,7 +34,9 @@
     "retrieval": "未接模型 · 只给原文"
   },
   "sources": {
-    "trigger": "引用了 {count} 个来源"
+    "trigger": "引用了 {count} 个来源",
+    "panelTitle": "引用来源",
+    "panelCount": "共 {count} 条，按检索顺序"
   },
   "messages": {
     "clearConfirm": "清空当前对话？",
@@ -77,7 +80,8 @@
     "saveFailed": "保存失败：{detail}",
     "reindexFailed": "重建失败：{detail}",
     "inferenceLabel": "允许推断",
-    "inferenceHint": "开启后模型会给出【推断】结论并标注依据；关闭则只回答资料里明写的内容。"
+    "inferenceHint": "开启后模型会给出【推断】结论并标注依据；关闭则只回答资料里明写的内容。",
+    "dropletsLabel": "雨滴背景"
   },
   "server": {
     "refusal": "资料里没有能回答这个问题的内容。能换个说法，或者指出大概在哪一篇里吗？",

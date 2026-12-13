@@ -49,7 +49,7 @@ try {
   log(`step 5 failed: ${error.message}`);
 }
 
-let handle = null;
+let backendHandle = null;
 let mainWindow = null;
 
 function shouldRunOffline() {
@@ -58,15 +58,15 @@ function shouldRunOffline() {
 
 async function createWindow() {
   log("step 7: boot starting");
-  handle = await boot({ offline: shouldRunOffline() });
-  log(`step 8: backend at ${handle.url} (${JSON.stringify(handle.health)})`);
+  backendHandle = await boot({ offline: shouldRunOffline() });
+  log(`step 8: backend at ${backendHandle.url} (${JSON.stringify(backendHandle.health)})`);
 
   mainWindow = new BrowserWindow({
     width: 1180,
     height: 820,
     minWidth: 720,
     minHeight: 560,
-    backgroundColor: "#06202b",
+    backgroundColor: "#eef5fc",
     title: "YuPilot",
     show: false,
     autoHideMenuBar: true,
@@ -91,7 +91,7 @@ async function createWindow() {
     return { action: "deny" };
   });
 
-  await mainWindow.loadURL(handle.url);
+  await mainWindow.loadURL(backendHandle.url);
   log("step 11: url loaded");
 
   mainWindow.on("closed", () => {
@@ -127,7 +127,8 @@ app.on("window-all-closed", () => {
 
 app.on("before-quit", () => {
   log("app: before-quit");
-  if (handle && handle.child && !handle.child.killed) {
-    handle.child.kill();
+  const child = backendHandle?.child;
+  if (child && !child.killed) {
+    child.kill();
   }
 });
