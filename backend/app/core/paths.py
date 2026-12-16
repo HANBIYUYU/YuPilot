@@ -37,4 +37,4 @@ def frontend_dir() -> Path:
 def copy_dir() -> Path:
     if is_frozen():
         return bundle_root() / "copy"
-    return _REPO_DIR / "copy"
+    return _BACKEND_DIR / "copy"

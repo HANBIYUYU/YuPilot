@@ -10,11 +10,7 @@ node_modules/
 *.log
 desktop/.userdata/
 
-
 .vscode/
 
 .pytest_cache/
 .coverage
-
-
-docs/

@@ -39,7 +39,7 @@ pnpm start
 
 ## 知识库与检索
 
-知识库目录可在设置面板里改（存 `CORPUS_DIR`），默认 `backend/corpus`，现在指向 `F:\坍缩`：141 篇、302 个片段，排除 `90 废弃稿`、`.trash`、`.obsidian` 等目录（`CORPUS_EXCLUDE`）。
+知识库目录可在设置面板里改（存 `CORPUS_DIR`），默认 `backend/corpus`。
 
 检索分两种模式：
 
@@ -95,25 +95,28 @@ python backend/eval/run_eval.py --report docs/evaluation.md
 ## 结构
 
 ```
-backend/
+backend/                  后端（纯标准库，无第三方依赖）
   app/
     agent/      tool_loop.py   手写的 agent 循环
                 prompts.py     提示词
-    tools/      registry/executor 工具注册与执行
-    rag/        loader/chunker/store/retriever/evidence
-    llm/        base/fake/provider/openai_compat
+                streaming.py   SSE 流式输出
+    core/       config / paths / copy / exceptions / text
+    tools/      registry / executor / session + 具体工具
+    rag/        loader / chunker / store / retriever / evidence / bm25
+    llm/        base / fake / provider / openai_compat / embeddings
     cli.py      index / search / ask / doctor
     server.py   HTTP 接口 + 托管前端
+  copy/         zh-CN.json 界面文案
   corpus/       6 篇虚构产品文档
   eval/         18 条评测题 + 评测脚本
   tests/        62 个测试
-frontend/
+frontend/       浏览器版（零构建）
   index.html / app.js / styles.css / manifest.webmanifest / icon.svg
-docs/
-  plan.md           路线图与进度
-  evaluation.md     评测结果与口径
-  python-for-reading-this-repo.md   Python 对照表
+desktop/        Electron 壳，只负责拉起后端并开窗
+docs/           plan.md 路线图与进度
 ```
+
+`.index/` 是运行时生成的向量库，`.env` 由设置面板写入，两者都不入库。
 
 ## 进度
 
